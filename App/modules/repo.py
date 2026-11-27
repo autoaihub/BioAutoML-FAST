@@ -46,13 +46,9 @@ def submit_job(dataset_path, test_files, predict_path, data_type, training, test
 
     try:
         if training == "Load model":
-            save_path = run_path(dataset_path, "trained_model.sav")
-            link_path = run_path(job_path, "trained_model.sav")
-
-            model = load_model(save_path)
-
-            # Create symbolic link
-            os.symlink(save_path, link_path)
+            model_path = run_path(job_path, "trained_model.sav")
+            shutil.copyfile(run_path(dataset_path, "trained_model.sav"), model_path)
+            model = load_model(model_path)
             train_stats = run_path(dataset_path, "train_stats.csv")
             if os.path.isfile(train_stats):
                 shutil.copyfile(train_stats, run_path(job_path, "train_stats.csv"))
@@ -61,7 +57,7 @@ def submit_job(dataset_path, test_files, predict_path, data_type, training, test
             command = [
                 "python",
                 "generation.py",
-                "--path_model", save_path,
+                "--path_model", model_path,
                 "--task", "0" if "label_encoder" in model else "1"
             ]
             

@@ -141,6 +141,14 @@ class ModelArtifact(Mapping):
         self.info = manifest['info']
         validate_model_support(self)
 
+    def verify_payloads(self):
+        """Check every stored section against the manifest without deserializing it."""
+        with zipfile.ZipFile(self.path) as archive:
+            for part, expected in self.manifest['hashes'].items():
+                with archive.open(f'{part}.joblib') as stream:
+                    if hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
+                        raise ValueError('Model section checksum mismatch.')
+
     def __iter__(self):
         return iter(self._keys)
 
@@ -258,12 +266,7 @@ def sign_web_model(path, *, expected_manifest_sha256=None):
         if hashlib.sha256(canonical_manifest(manifest)).hexdigest() != expected_manifest_sha256:
             raise ValueError(f'Model differs from the pinned Zenodo release: {path}')
         if source.verified:
-            # Verify stored payloads without deserializing or rewriting them.
-            with zipfile.ZipFile(path) as archive:
-                for part in PARTS:
-                    with archive.open(f'{part}.joblib') as stream:
-                        if hashlib.file_digest(stream, 'sha256').hexdigest() != manifest['hashes'][part]:
-                            raise ValueError(f'Signed model section differs from the release: {path}')
+            source.verify_payloads()
             return
     elif source.verified:
         raise ValueError('Already signed; models must not be re-signed on upload.')

@@ -19,18 +19,15 @@ from sklearn import tree
 from sklearn.impute import SimpleImputer
 import matplotlib.pyplot as plt
 from utils.tasks import manager
-import tarfile
 import io
-import shutil
 import logging
-from cryptography.fernet import Fernet
 from st_aggrid import AgGrid, GridOptionsBuilder, ColumnsAutoSizeMode
 import shap
 import csv
 import json
 import gzip
 from bioautoml.model_artifacts import get_model_info, load_model, model_fingerprint, validate_model_support
-from utils.privacy import derive_key_from_password
+from utils.privacy import decrypt_job_archive, JobUnlockError, JobExtractionError
 from utils.retention import is_expired, create_job_temp, remove_job_temp, job_lock
 from contextlib import ExitStack
 from functools import partial
@@ -158,6 +155,7 @@ def show_pearson_metric(report, cross_validation=False):
         st.caption(message + ' See the Pearson CSV sidecar for details.')
 
 def _cleanup_previous_temp():
+    st.session_state.pop("_archive_model_warning", None)
     prev = st.session_state.pop("temp_extract_path", None)
     if prev and os.path.exists(prev):
         try:
@@ -1594,39 +1592,6 @@ def model_information(data_type, task):
 
 
 
-def decrypt_job_archive(job_path: str, password: str, target_extract_path: str) -> bool:
-    enc_path = run_path(job_path, "job_archive.enc")
-    salt_path = run_path(job_path, "job_salt.bin")
-
-    with open(salt_path, "rb") as f:
-        salt = f.read()
-
-    key = derive_key_from_password(password, salt)
-    fernet = Fernet(key)
-
-    with open(enc_path, "rb") as f:
-        encrypted = f.read()
-    try:
-        decrypted = fernet.decrypt(encrypted)
-    except Exception:
-        # Bad password or corrupted archive
-        return False
-
-    # Write tar bytes to memory and extract
-    buf = io.BytesIO(decrypted)
-    try:
-        with tarfile.open(fileobj=buf, mode="r:gz") as tar:
-            os.makedirs(target_extract_path, exist_ok=True)
-            tar.extractall(path=target_extract_path, filter='data')
-    except (tarfile.TarError, OSError):
-        return False
-
-    # Packaging-inclusive metadata is necessarily outside the encrypted archive.
-    receipt = os.path.join(job_path, 'execution_summary.json')
-    if os.path.isfile(receipt):
-        shutil.copyfile(receipt, os.path.join(target_extract_path, 'execution_summary.json'))
-    return True
-
 @st.fragment(run_every=5)
 def job_tables():
     jobcol1, jobcol2 = st.columns(2)
@@ -1845,19 +1810,18 @@ def _runUI():
                     enc_path = run_path(job_path, "job_archive.enc")
                     salt_path = run_path(job_path, "job_salt.bin")
 
-                    if os.path.exists(enc_path) and os.path.exists(salt_path):
+                    if os.path.exists(enc_path) or os.path.exists(salt_path):
                         if password:
                             temp_dir = create_job_temp(job_id)
-                            succeeded = decrypt_job_archive(job_path, password, temp_dir)
-
-                            if succeeded:
-                                st.session_state["job_path"] = temp_dir
-                                st.session_state["temp_extract_path"] = temp_dir
-                            else:
+                            try:
+                                warning = decrypt_job_archive(job_path, password, temp_dir, dataset_path)
+                            except (JobUnlockError, JobExtractionError) as error:
                                 remove_job_temp(temp_dir)
-                                st.error(f"Wrong password for decryption.")
-                                if "job_path" in st.session_state:
-                                    del st.session_state["job_path"]
+                                st.error(str(error))
+                                return
+                            st.session_state["job_path"] = temp_dir
+                            st.session_state["temp_extract_path"] = temp_dir
+                            st.session_state["_archive_model_warning"] = warning
                         else:
                             st.error("Please provide a password for decryption.")
                             if "job_path" in st.session_state:
@@ -1925,7 +1889,10 @@ def _runUI():
                 show_execution_performance(st.session_state['job_path'])
                 train_stats = training_statistics(st.session_state['job_path'], model)
             else:
-                st.error('The trained model file is missing from this job.')
+                if st.session_state.get('_archive_model_warning'):
+                    st.warning(st.session_state['_archive_model_warning'])
+                else:
+                    st.error('The trained model file is missing from this job.')
                 return
 
             if "label_encoder" in st.session_state["model"]:
