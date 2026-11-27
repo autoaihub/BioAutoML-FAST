@@ -7,20 +7,20 @@
   <img src="https://raw.githubusercontent.com/autoaihub/BioAutoML-FAST/refs/heads/main/App/imgs/logo.png" alt="BioAutoML-FAST" width="400">
 </h1>
 
-<h4 align="center">BioAutoML-FAST: Empowering Breakthroughs in Life Sciences with End-to-End Machine Learning</h4>
+<h4 align="center">BioAutoML-FAST: an automated machine-learning platform for reusable and benchmarked biological sequence models</h4>
 
 <p align="center">
   <a href="https://github.com/autoaihub/BioAutoML-FAST/">Home</a> •
   <a href="https://bioautoml.icmc.usp.br/">Web Platform</a> •
   <a href="#installing-dependencies-and-package">Installing</a> •
   <a href="#how-to-use">CLI Usage</a> •
-  <a href="#reproducing-the-manuscript-experiments">Experiments</a> •
+  <a href="#manuscript-resources">Manuscript resources</a> •
   <a href="#trained-models">Trained Models</a> •
   <a href="#web-application">Local Web App</a> •
   <a href="#citation">Citation</a>
 </p>
 
-Use this repository for CLI training, prediction, and reproducible experiments.
+Use this repository to train models, make predictions, or deploy the web app.
 For browser-based use, visit the [hosted platform](https://bioautoml.icmc.usp.br/)
 without installing anything locally.
 
@@ -30,13 +30,17 @@ without installing anything locally.
 
 ⭐ ISME Scholar Mobility Fund awarded with funding of € 2.300 for a research period in July 2026 at the Helmholtz Centre for Environmental Research (UFZ) in Leipzig, Germany
 
-⭐ **IRCAI Global Top 100 — Outstanding (2025 edition).** Team recognition for BioAutoML from the International Research Centre on Artificial Intelligence (IRCAI), under the auspices of UNESCO. Recognises accessible machine learning for life sciences supporting UN Sustainable Development Goals 3 (health) and 10 (reduced inequalities). [Official recognition](https://ircai.org/top100/entry/bioautoml-democratizing-machine-learning-in-life-sciences/).
+⭐ IRCAI Global Top 100 — Outstanding (2025 edition). Team recognition for BioAutoML from the International Research Centre on Artificial Intelligence (IRCAI), under the auspices of UNESCO. Recognises accessible machine learning for life sciences supporting UN Sustainable Development Goals 3 (health) and 10 (reduced inequalities). [Official recognition](https://ircai.org/top100/entry/bioautoml-democratizing-machine-learning-in-life-sciences/).
 
 ⭐ BioAutoML was selected by Prototypes for Humanity as one of the top 100 projects from nearly 3,000 applications submitted by graduates from over 100 countries. The project received funding for participation and was presented at the international festival in Dubai. More information is available at: [BioAutoML on the event website](https://www.prototypesforhumanity.com/prototypes/bioautoml).
 
 ## Abstract
 
-The prediction of biological sequence properties has traditionally relied on alignment-based methods that assume evolutionary homology and depend on curated reference databases. This, in turn, limits scalability and sensitivity for large or heterogeneous datasets, remote homologs, short sequences, and rapidly evolving genomic regions. Although Machine-Learning (ML) approaches offer alignment-free alternatives, their broader adoption is limited by: (i) the lack of standardized, externally validated benchmark models across diverse datasets, and (ii) the technical expertise required for feature engineering, model selection, and evaluation. Automated machine learning (AutoML) alleviates these challenges by systematically optimizing representations and models with minimal user intervention. However, most existing frameworks prioritize task-specific model construction and lack mechanisms for preserving trained models as persistent, comparable benchmarks. We introduce BioAutoML-FAST, an end-to-end web platform for automated ML analysis of nucleotide and amino acid sequences. It supports both classification and regression tasks and automates feature extraction, model training, and evaluation without requiring prior user expertise. Uniquely, it serves as a community benchmarking resource, hosting a continuously expanding repository of 60+ reusable, standardized models for genomic, transcriptomic, and proteomic applications. Extensive validation on independent datasets demonstrates performance comparable to or exceeding that of state-of-the-art methods, including protein language models such as ESM-2. BioAutoML-FAST is available at https://bioautoml.icmc.usp.br/. This website is free and open to all users, and there is no login requirement.
+BioAutoML-FAST automates classification and regression from nucleotide sequences, amino acid sequences, and tabular data. Researchers can train a predictor through the web app or CLI, or reuse one of 64 trained models from 57 classification and seven regression benchmarks.
+
+On the 38 datasets with comparable published test scores, we compared five-run means using Matthews correlation coefficient (MCC) for classification and predictive R² for regression. BioAutoML-FAST scored higher on 11 datasets and lower on 27, with no ties. Twelve of the 27 lower scores were within 0.05 of the published value. Overall, 23 of 38 scores (61%) were higher or at most 0.05 lower. Against UniDL4BioPep, a predictor using ESM-2 embeddings, test MCC was higher on four of 14 peptide datasets and at most 0.05 lower on six more. Exact or high-similarity training matches occurred in 41 of the 49 supplied test sets, limiting what these comparisons establish about prediction on dissimilar sequences.
+
+In a 15-dataset ablation, descriptor selection reduced the number of features by 43.2% on average. With learner tuning in both cases, selected descriptors yielded higher mean test scores than the full descriptor set on 11 datasets. Across all 64 datasets, fold-level pruning reduced the combined time for descriptor selection and learner tuning by 41.4% on average.
 
 <h1 align="center">
   <img src="https://raw.githubusercontent.com/autoaihub/BioAutoML-FAST/refs/heads/main/App/imgs/overview.png" alt="Overview" width="600">
@@ -45,11 +49,11 @@ The prediction of biological sequence properties has traditionally relied on ali
 ## Key Features
 
 - **Alignment-free** machine learning for nucleotide and amino acid sequences
-- **Automated feature engineering** — Bayesian optimization (Optuna) selects the best descriptor combination from a pool of 20 nucleotide descriptors and 23 protein descriptors
-- **Automated model training and hyperparameter optimization** — supports LightGBM, XGBoost, and Random Forest with Optuna-driven tuning
+- **Automated feature engineering** — Optuna evaluates combinations of 20 nucleotide or 23 amino acid descriptors using a fixed LightGBM learner
+- **Automated model training and hyperparameter optimization** — Optuna tunes Random Forest, XGBoost, or LightGBM for classification and LightGBM configurations for regression
 - **Classification and regression** — binary, multiclass, and quantitative prediction tasks
 - **Structured data support** — `generation.py` can be used directly with pre-computed feature matrices (CSV), without FASTA input
-- **Pre-trained model repository** — 60+ models spanning genomics, transcriptomics, and proteomics, browsable on the web platform
+- **Pre-trained model repository** — 64 models spanning genomics, transcriptomics, and proteomics, browsable on the web platform
 - **Reusable models** — trained models can be saved and re-applied to new sequences for prediction
 - **Web platform** — hosted at [bioautoml.icmc.usp.br](https://bioautoml.icmc.usp.br/), no login required; can also be self-hosted
 
@@ -109,7 +113,7 @@ Use `deactivate` to leave the environment.
 
 ## How to use
 
-BioAutoML-FAST uses a two-step pipeline: `engineering.py` handles feature extraction and descriptor selection, then automatically invokes `generation.py` for model training and hyperparameter optimization.
+BioAutoML-FAST uses a two-stage pipeline. For sequence inputs, `engineering.py` extracts and selects descriptors in Stage 1, then invokes `generation.py` for model training and tuning in Stage 2.
 
 Run commands from the repository root in the installed environment.
 Use `python engineering.py --help` or `python generation.py --help` for all options.
@@ -120,7 +124,7 @@ Use `python engineering.py --help` or `python generation.py --help` for all opti
 
 ### `engineering.py` 
 
-The `engineering.py` script performs the first step of BioAutoML-FAST. It extracts sequence descriptors from the input FASTA files, performs automated feature engineering/descriptor selection, and then automatically calls `generation.py` for model generation and hyperparameter optimization.
+Stage 1 evaluates descriptor combinations from the input FASTA files by five-fold cross-validation, maximizing MCC for classification or minimizing root mean squared error (RMSE) for regression.
 
 | Option | Description | Default |
 |---|---|---|
@@ -172,7 +176,7 @@ python engineering.py \
 
 ### `generation.py`
 
-The `generation.py` script performs the second step of BioAutoML-FAST. It trains and optimizes machine learning models using the descriptors generated during the feature engineering step. The module supports both classification and regression tasks, including hyperparameter optimization and external test evaluation.
+Stage 2 trains and tunes the learner using the selected descriptors. The final model configuration is evaluated by ten-fold post-selection cross-validation and, when supplied, on a labeled test set.
 
 > **Structured data:** `generation.py` can also be used as a standalone script with any pre-computed feature matrix in CSV format — no FASTA input or feature extraction required. This makes it suitable for general tabular ML tasks beyond biological sequences.
 
@@ -241,7 +245,12 @@ Prediction-only inputs and loaded models do not support this training option.
 Additional outputs are `results/metrics/filtered_test_metrics.csv`,
 `results/predictions/filtered_test_predictions.csv`, and
 `reports/homology/test_filter_membership.csv`. The Jobs page shows retained counts
-and filtered metrics. Undefined metrics are marked unavailable rather than replaced
+and filtered metrics. Both the CLI and web app write one retained FASTA per input to
+`results/filtered_test_fastas/`, preserving original headers and record order. A file is empty if every sequence from that input was excluded. The **Current Configuration** box previews tuning, pruning, the CV strategy, and applicable overlap settings before submission.
+
+In **Jobs**, **Download results (.zip)** bundles saved metrics, predictions, reports, figures, timing, and filtered FASTAs. The trained model and extracted feature matrices have separate downloads.
+
+Undefined metrics are marked unavailable rather than replaced
 with full-test scores. No detected matches does not establish absence of homology.
 
 Add these options to an `engineering.py` training command:
@@ -277,79 +286,34 @@ search variability, not same-seed repeatability; identical results across hardwa
 or package versions are not guaranteed. Preserve the MathFeature revision and
 Docker image used for a run: rebuilding can retrieve newer upstream code.
 
-### Reproducing the manuscript experiments
+### Manuscript resources
 
-Run from the repository root, using the locked environment and datasets in
-`App/datasets/`. The commands below use 32 CPUs, model/fold seed `63`, and search
-seeds `6301`–`6305` (the first three for ablation, learner and pruning comparisons).
-The primary benchmark uses tuning and pruning **on**, with ordinary CV.
+To inspect the five completed benchmark runs, download the [benchmark archives on Zenodo](https://zenodo.org/records/24122683). Run 1 includes the files used to build the model repository. Runs 2–5 can be downloaded separately.
 
-Prepare the environment, including MMseqs2 for the homology experiment:
+To regenerate Figure 1 from its trial records, run this command from the **current checkout** after installing the dependencies.
 
 ```sh
+pixi run uv run --locked --no-dev python manuscript/figures/generate_figure1.py --output fig1.pdf
+```
+
+To rerun the experiments, use a separate checkout of the revision that contains the benchmark scripts and Pixi tasks. Run the following commands from the current repository root.
+
+```sh
+git clone --no-checkout https://github.com/autoaihub/BioAutoML-FAST.git ../BioAutoML-FAST-benchmarks
+cd ../BioAutoML-FAST-benchmarks
+git checkout --detach e3fef7aa57faf3e11d6143a7ced3ef640d3ef1c6
+git submodule update --init --recursive
 pixi install --locked
 pixi run sync
 ```
 
-```sh
-pixi run ablation               # 15 datasets × 6 conditions × 3 seeds
-pixi run benchmark-first        # First seed across 64 datasets
-pixi run learner-aware          # Alternative Stage 1 learners
-pixi run budget-sweep           # Stage-specific trial budgets
-pixi run homology               # Ordinary/homology-aware CV × original/filtered test sets
-pixi run sequence-overlap       # Exact train–test overlap audit
-pixi run pruning                # Pruning on/off, 3 datasets × 3 seeds
-pixi run benchmark              # Complete/resume five benchmark seeds
-```
+Run the following Pixi tasks from the benchmark checkout.
 
-The homology task automatically evaluates both CV strategies on the original test
-set and the same filtered subset (excluding training matches at 90% identity and
-80% coverage of both sequences). Completed training runs reuse saved predictions;
-no retraining is needed to add filtered evaluations. All four conditions are in
-`manuscript/experiments/results/homology_comparison/results.csv`. Original scores
-are preserved in `original_test_results.csv`; filtered predictions, metrics and
-membership CSVs are under `filtered_test/<dataset>/runs/run_<n>/<cv>/`.
-Full and filtered test scores refer to different test populations.
+- `pixi run benchmark` runs all 64 datasets with pruning enabled. The reported scores are means over five search seeds (6301–6305), with the fold and learner seed fixed at 63.
+- `pixi run ablation --n_cpu 32` compares six configurations on 15 datasets across three paired seeds (Supplementary Table S10).
+- `pixi run benchmark-pruning-off` runs all 64 datasets with pruning disabled for seed 6301. Pair these timings with Run 1 from `benchmark` for Supplementary Table S12. The reported 41.4% is the mean per-dataset reduction in combined Stage 1 and Stage 2 wall time. The separate `pixi run pruning` task covers three datasets and three seeds.
 
-Optional first-seed pruning-off benchmark:
-
-```sh
-pixi run benchmark-pruning-off
-```
-
-- **Options:** append `--help` or `--dry_run`, e.g. `pixi run homology --dry_run`.
-- **Resume:** benchmark tasks resume automatically. Other tasks accept `--resume`.
-  Stop previous runners and workers before restarting. Compatible completed runs
-  and descriptors are reused; interrupted benchmark attempts are archived.
-- **Outputs:** all scripts live directly in `manuscript/experiments/`. The main
-  benchmark writes to `App/datasets/`; other experiments write to
-  `manuscript/experiments/results/<experiment>/`. Each experiment saves per-run
-  `results.csv` rows, with dataset, seed/condition where applicable, metrics and
-  timings, plus its underlying artifacts and provenance. The budget sweep saves
-  per-seed checkpoint rows; the overlap audit saves per-dataset counts.
-  Cross-seed summaries, paired differences and comparison plots are left to your
-  analysis. Existing historical outputs are preserved.
-  Both benchmark tasks share the real `App/datasets/` directory, with one
-  `runs/run_N/` directory per completed dataset/seed and a reusable `shared/`
-  descriptor cache inside each dataset.
-  Each dataset contains real `train/`, `test/` (when available), `shared/` and
-  `runs/` directories. Reused results and caches are copied into this layout.
-  Git includes `train/`, `test/`, and bibliography files, but excludes generated
-  results, runs, and shared caches.
-  Missing seeds are not replaced with older models.
-  Benchmark-wide tables (`results.csv`, `results_index.csv`), protocols, inventories,
-  worker configurations and logs are stored in the ignored `.benchmark/` directory.
-  Keep this directory to resume safely; only dataset folders and `references.bib`
-  appear at the visible repository level.
-- **Settings:** use `--runs`, `--output` and `--reuse_from` with benchmark tasks
-  as needed. Changed inputs, budgets or dependencies cannot be mixed into an
-  existing benchmark. Imported artifacts retain their original provenance.
-- **Interpretation:** ten-fold scores are post-selection optimization CV, not
-  unbiased evaluation. Report test MCC and regression R² separately. Cached or
-  additive timings are not standalone end-to-end runtime measurements.
-
-Dataset choices and full protocols are in the
-[revision plan](manuscript/revision/SIMPLE_REVISION_PLAN.md).
+The pinned [benchmark instructions](https://github.com/autoaihub/BioAutoML-FAST/tree/e3fef7aa57faf3e11d6143a7ced3ef640d3ef1c6#reproducing-the-manuscript-experiments) also cover learner selection, trial budgets, and sequence overlap.
 
 ### Output files
 
@@ -380,6 +344,8 @@ while prediction exports retain original names. Regression targets encoded after
 ## Trained Models
 
 Browse the model repository at [bioautoml.icmc.usp.br](https://bioautoml.icmc.usp.br/).
+For each FASTA submission, **Jobs → Performance Metrics → Sequence overlap** reports how many submitted sequences exactly match the selected model’s training sequences. Matching uses the entire forward sequence, ignores letter case, and treats U and T as equivalent for nucleotide inputs. All sequences receive predictions. The results ZIP includes the matching record IDs in `reports/homology/overlap_matches.csv`. If the training FASTAs are unavailable, the app reports that the check could not be performed.
+
 Models are also available for offline use on
 [Zenodo](https://doi.org/10.5281/zenodo.20349210) using the all-versions DOI.
 
@@ -436,7 +402,8 @@ curl -fsSLO https://raw.githubusercontent.com/autoaihub/BioAutoML-FAST/main/run-
 bash run-docker.sh
 ```
 
-The launcher prompts for optional API keys; press Enter to skip either service.
+On first interactive setup the launcher prompts for optional API keys. Press Enter to skip either service.
+When the previous deployment’s web container still exists, the launcher asks `Reuse credentials and settings from the previous deployment? [y/n] (default y):`. Press Enter to reuse its API credentials, mounts, signing configuration, published address and port, and sample-limit setting. This skips the dataset download. Explicit path, address, port, and API-key environment settings take precedence on reuse, including an empty API key to disable a service. Enter `n` to go through setup again. After `--delete`, enter any API keys again on the next setup.
 The launcher creates persistent directories under `App/` beside the script.
 Datasets and pretrained models are optional; the Model Repository displays a warning
 until its data is supplied. You can inspect `run-docker.sh` before executing it.
@@ -448,30 +415,30 @@ From a repository checkout, start a local instance with:
 ./run-docker.sh
 ```
 
-During interactive setup, the launcher asks:
+Interactive yes/no prompts accept lowercase `y`, lowercase `n`, or Enter for the displayed default. During setup the launcher asks:
 
 ```text
-Download and configure model repository now? [y/N]:
+Download and configure model repository now? [y/n] (default n):
 ```
 
-Answer **Yes** to download and install the model-repository data automatically,
+Enter `y` to download and install the model-repository data automatically,
 or press Enter to skip. No flag is needed. Non-interactive launches skip this step.
-Answering Yes downloads `datasets_run1_complete.tar.zst` from Zenodo, verifies
+Choosing `y` downloads `datasets_run1_complete.tar.zst` from Zenodo, verifies
 its SHA-256 checksum, and extracts it into `App/datasets` (or `DATASETS_DIR`).
 It uses the reviewed version linked from the [all-versions DOI](https://doi.org/10.5281/zenodo.20349210),
 with the record and checksum pinned in `deployment/install_datasets.py`.
 Allow about **113 GiB free**: the download is 9.44 GiB and extraction is about
 100 GiB. The archive is cached under `${XDG_CACHE_HOME:-$HOME/.cache}/bioautoml-fast/datasets`;
 set `DATASETS_CACHE_DIR` to change that location. Interrupted downloads resume on
-the next launch when you answer Yes again. Installation preserves identical existing files and stops on
+the next launch when you enter `y` again. Installation preserves identical existing files and stops on
 conflicting files; use a separate `DATASETS_DIR` in that case. Completed installations
-are reused when you answer Yes again.
+are reused when you enter `y` again.
 Download, installation, or signing failure stops deployment before existing containers are stopped.
 The installer runs inside the image, so host Python and Zstandard are not required.
 Use an image built after this option was added, or use `--build` from this checkout.
 After installation, the launcher automatically signs the 64 Run 1 models with your deployment key before starting the app. An offline container checks each model against the release manifest and verifies its contents without loading the estimator. On repeat setup it verifies existing trusted signatures and signs any remaining unsigned release models. The cached Zenodo archive stays unchanged.
 
-The next prompt is `Keep the 5,000-sample limit per set? [Y/n]:`. Press Enter on a fresh deployment to keep the limit, or answer **n** to disable it. Training and test/prediction sets each have their own allowance of 5,000 FASTA sequences or CSV data rows across all files. Repository predictions use the same limit. This choice affects only the web sample count. Upload size limits, input validation, and job timeouts still apply.
+The next prompt is `Keep the 5,000-sample limit per set? [y/n] (default y):`. Press Enter on a fresh deployment to keep the limit, or answer **n** to disable it. Training and test/prediction sets each have their own allowance of 5,000 FASTA sequences or CSV data rows across all files. Repository predictions use the same limit. This choice affects only the web sample count. Upload size limits, input validation, and job timeouts still apply.
 
 The launcher saves the choice in `STATE_DIR/sample-limit`. On later deployments Enter keeps the saved choice, and an interactive answer can change it. Non-interactive launches use the saved choice or enable the limit on first setup.
 
@@ -497,7 +464,7 @@ and signing keys are preserved. If you used custom `CONTAINER_NAME` or
 `IMAGE_NAME` values, supply the same values when deleting the deployment.
 For the default local-build image, use `./run-docker.sh --build --delete`.
 
-When run in a terminal, the launcher prompts for the Blablador and Mailgun API
+During fresh interactive setup, the launcher prompts for the Blablador and Mailgun API
 keys with hidden input. Press Enter or enter only whitespace to skip a service.
 Your answers replace any inherited API-key values, so a blank answer always
 means no key. Entered values are not written to a configuration file or shell

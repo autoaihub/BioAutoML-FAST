@@ -60,6 +60,7 @@ unset EXAMPLE_MODEL_SIGNING_KEY MODEL_SIGNING_KEY
     --label "org.opencontainers.image.revision=${GITHUB_SHA:-local}" </dev/null
 docker run --rm --network none --entrypoint python "$IMAGE_NAME" /app/.github/check_dataset_installer.py
 docker run --rm --network none --entrypoint python "$IMAGE_NAME" /app/.github/check_web_limits.py
+docker run --rm --network none --entrypoint python "$IMAGE_NAME" /app/.github/check_result_exports.py
 docker run --rm --network none --entrypoint python "$IMAGE_NAME" /app/.github/check_model_metadata_signing.py
 "${CI_PYTHON:-python3}" .github/check_docker.py
 mkdir "$test_path/image"

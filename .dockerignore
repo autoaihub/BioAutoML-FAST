@@ -12,7 +12,8 @@ MathFeature
 results
 datasets
 experiments
-manuscript/experiments/results/
+/manuscript/
+/other-methods/iFeature-modified/scripts/
 logs
 logs_tmp
 work

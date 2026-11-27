@@ -40,7 +40,7 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
     echo "MODEL_SIGNING_KEY: optional Ed25519 private-key file to import; otherwise prompted on interactive launches."
     echo "MODEL_TRUSTED_KEYS: optional public-key JSON trust file, e.g. previous keys during rotation."
     echo "Starts a dedicated signing/training container; private keys never enter the web container."
-    echo "Interactive launches prompt for API keys with hidden input; Enter or whitespace disables that service."
+    echo "Interactive redeployment can reuse the existing credentials and settings. During setup, keys use hidden input; Enter or whitespace disables that service."
     echo "Non-interactive launches use optional exported variables: BLABLADOR_API_KEY and MAILGUN_API_KEY."
     echo "Keys are passed at runtime; missing keys disable only their respective services."
     echo "Run as a non-root user with Docker access. Paths are resolved on the Docker host."
@@ -118,6 +118,49 @@ if [[ "$delete_mode" == true ]]; then
     exit 0
 fi
 
+# This launcher only reuses containers whose ownership was checked above.
+ask_yes_no() {
+    local question="$1" default="$2" answer
+    while true; do
+        IFS= read -r -p "$question [y/n] (default $default): " answer || answer=""
+        case "${answer:-$default}" in
+            y) return 0 ;;
+            n) return 1 ;;
+            *) echo "Please enter lowercase y or n." >&2 ;;
+        esac
+    done
+}
+
+previous_mount() {
+    local source
+    source="$(docker container inspect --format "{{range .Mounts}}{{if eq .Destination \"$1\"}}{{.Source}}{{end}}{{end}}" "$container_name")" || return 1
+    [[ -n "$source" && -e "$source" ]] || fail "Previous mount for $1 is unavailable. Restore it or reconfigure the deployment."
+    printf '%s' "$source"
+}
+
+previous_env() {
+    local entry
+    entry="$(docker container inspect --format "{{range .Config.Env}}{{if eq (index (split . \"=\") 0) \"$1\"}}{{println .}}{{end}}{{end}}" "$container_name")" || return 1
+    printf '%s' "${entry#*=}"
+}
+
+reuse_settings=false
+if [[ -t 0 ]] && docker container inspect "$container_name" >/dev/null 2>&1 &&
+    ask_yes_no 'Reuse credentials and settings from the previous deployment?' y; then
+    reuse_settings=true
+    jobs_path="${JOBS_DIR:-$(previous_mount /app/App/jobs)}"
+    state_path="${STATE_DIR:-$(previous_mount /app/App/task-results)}"
+    datasets_path="${DATASETS_DIR:-$(previous_mount /app/App/datasets)}"
+    if [[ -z "${MODEL_VERIFICATION_DIR:-}" ]]; then
+        trust_mount="$(previous_mount /run/bioautoml/trusted_keys.json)"
+        MODEL_VERIFICATION_DIR="$(dirname -- "$trust_mount")"
+    fi
+    binding='{{with index .HostConfig.PortBindings "8501/tcp"}}{{with index . 0}}'
+    host_port="${HOST_PORT:-$(docker container inspect --format "${binding}{{.HostPort}}{{end}}{{end}}" "$container_name")}"
+    bind_address="${BIND_ADDRESS:-$(docker container inspect --format "${binding}{{.HostIp}}{{end}}{{end}}" "$container_name")}"
+    bind_address="${bind_address:-0.0.0.0}"
+fi
+
 [[ "$host_port" =~ ^[0-9]{1,5}$ ]] || fail "HOST_PORT must be between 1 and 65535."
 host_port=$((10#$host_port))
 (( host_port >= 1 && host_port <= 65535 )) || fail "HOST_PORT must be between 1 and 65535."
@@ -133,7 +176,7 @@ if [[ "$development_mode" == true ]]; then
                           --env STREAMLIT_SERVER_FILE_WATCHER_TYPE=poll)
 fi
 
-if [[ -t 0 && -z "$signing_input" && -z "$keys_path" ]]; then
+if [[ -t 0 && "$reuse_settings" == false && -z "$signing_input" && -z "$keys_path" ]]; then
     printf '\nModel signing protects the application from untrusted model uploads.\n'
     printf 'Enter the path to an existing Ed25519 private-key file, or press Enter.\n'
     printf 'If blank, ./.bioautoml/signing.pem under your current directory is reused,\n'
@@ -217,7 +260,11 @@ configure_api_keys() {
     local api_key_name api_key_value prompt
     for api_key_name in BLABLADOR_API_KEY MAILGUN_API_KEY; do
         api_key_value="${!api_key_name-}"
-        if [[ -t 0 ]]; then
+        if [[ "$reuse_settings" == true ]]; then
+            if [[ ! -v "$api_key_name" ]]; then
+                api_key_value="$(previous_env "$api_key_name")"
+            fi
+        elif [[ -t 0 ]]; then
             case "$api_key_name" in
                 BLABLADOR_API_KEY) prompt="Blablador API key (Enter to skip): " ;;
                 MAILGUN_API_KEY) prompt="Mailgun API key (Enter to skip): " ;;
@@ -237,42 +284,33 @@ configure_api_keys() {
     fi
 }
 
-if [[ -t 0 ]]; then
+if [[ -t 0 && "$reuse_settings" == false ]]; then
     printf '\nOptional model repository setup: download Run 1 from Zenodo into %s.\n' "$datasets_path"
     printf 'Download: 9.44 GiB; extracted files: about 100 GiB. Allow 113 GiB free.\n'
     printf 'Setup signs the verified Run 1 models with your deployment key.\n'
-    while true; do
-        read -r -p 'Download and configure model repository now? [y/N]: ' datasets_answer || datasets_answer=""
-        case "${datasets_answer,,}" in
-            y|yes) download_datasets=true; break ;;
-            n|no|"") break ;;
-            *) printf 'Please answer yes or no (Enter means No).\n' ;;
-        esac
-    done
-    unset datasets_answer
+    if ask_yes_no 'Download and configure model repository now?' n; then
+        download_datasets=true
+    fi
 fi
 
 limit_file="$state_path/sample-limit"
 limit_samples=yes
 if [[ -f "$limit_file" ]]; then
     limit_samples="$(cat -- "$limit_file")"
-    case "$limit_samples" in
-        yes|no) ;;
-        *) fail "Invalid saved sample limit setting in $limit_file (expected yes or no)." ;;
-    esac
+elif [[ "$reuse_settings" == true ]]; then
+    previous_limit="$(previous_env BIOAUTOML_LIMIT_SAMPLES)"
+    limit_samples="${previous_limit:-yes}"
 fi
-if [[ -t 0 ]]; then
-    limit_choices="Y/n"
-    [[ "$limit_samples" == yes ]] || limit_choices="y/N"
-    while true; do
-        read -r -p "Keep the 5,000-sample limit per set? [$limit_choices]: " answer || answer=""
-        case "${answer,,}" in
-            y|yes) limit_samples=yes; break ;;
-            n|no) limit_samples=no; break ;;
-            "") break ;;
-            *) printf 'Please answer yes or no.\n' ;;
-        esac
-    done
+case "$limit_samples" in
+    yes|no) ;;
+    *) fail "Invalid sample limit setting (expected yes or no)." ;;
+esac
+if [[ -t 0 && "$reuse_settings" == false ]]; then
+    if ask_yes_no 'Keep the 5,000-sample limit per set?' "${limit_samples:0:1}"; then
+        limit_samples=yes
+    else
+        limit_samples=no
+    fi
 fi
 
 configure_api_keys

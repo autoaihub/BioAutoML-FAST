@@ -132,7 +132,7 @@ class InstallerTests(unittest.TestCase):
 
 
 class LauncherTests(unittest.TestCase):
-    def launch(self, answers=None, *, fail_step="install_datasets.py", state_dir=None):
+    def launch(self, answers=None, *, fail_step="install_datasets.py", state_dir=None, existing=False, overrides=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             launcher = root / "run-docker.sh"
@@ -142,9 +142,27 @@ class LauncherTests(unittest.TestCase):
 printf '%s\\n' "$*" >> "$TEST_DOCKER_LOG"
 case "$1 $2" in
     "--version ") echo 'Docker test stub' ;;
-    "container inspect") echo 'run-docker.sh' ;;
+    "container inspect")
+        [[ "$TEST_EXISTING" == yes ]] || exit 1
+        case "$*" in
+            *Labels*) echo run-docker.sh ;;
+            *trusted_keys.json*) echo "$TEST_PREVIOUS/trust/trusted_keys.json" ;;
+            *signing.pem*) echo "$TEST_PREVIOUS/keys/signing.pem" ;;
+            *Mounts*jobs*) echo "$TEST_PREVIOUS/jobs" ;;
+            *Mounts*task-results*) echo "$TEST_PREVIOUS/state" ;;
+            *Mounts*datasets*) echo "$TEST_PREVIOUS/datasets" ;;
+            *HostPort*) echo 9234 ;;
+            *HostIp*) echo 127.0.0.2 ;;
+            *Env*BLABLADOR*) echo 'BLABLADOR_API_KEY=fixture=one' ;;
+            *Env*MAILGUN*) echo 'MAILGUN_API_KEY=fixture=two' ;;
+            *Env*LIMIT*) echo BIOAUTOML_LIMIT_SAMPLES=no ;;
+        esac ;;
     "image inspect") echo 'sha256:test-image' ;;
     "run "*)
+        if [[ "$TEST_CHECK_KEYS" == yes && "$*" == *"--env BLABLADOR_API_KEY"* ]]; then
+            [[ "$BLABLADOR_API_KEY" == "$TEST_EXPECT_B" && "$MAILGUN_API_KEY" == "$TEST_EXPECT_M" ]] || exit 37
+            echo keys-verified >> "$TEST_DOCKER_LOG"
+        fi
         if [[ -n "$TEST_FAIL_STEP" && "$*" == *"$TEST_FAIL_STEP"* ]]; then exit 23; fi
         if [[ "$*" == *signing_keys.py* ]]; then echo test-key-id; fi ;;
 esac
@@ -155,6 +173,17 @@ esac
                        MODEL_VERIFICATION_DIR=str(root / "verification"), DATASETS_DIR=str(root / "datasets"),
                        DATASETS_CACHE_DIR=str(root / "downloads"), JOBS_DIR=str(root / "jobs"), STATE_DIR=str(state_dir or root / "state"),
                        BLABLADOR_API_KEY="", MAILGUN_API_KEY="")
+            previous = root / "previous"
+            env.update(TEST_EXISTING="yes" if existing else "no", TEST_PREVIOUS=str(previous), TEST_CHECK_KEYS="no")
+            if existing:
+                for name in ("keys", "trust", "jobs", "state", "datasets"):
+                    (previous / name).mkdir(parents=True)
+                (previous / "keys/signing.pem").write_text("test fixture")
+                (previous / "trust/trusted_keys.json").write_text("{}")
+                for key in ("JOBS_DIR", "DATASETS_DIR", "STATE_DIR", "MODEL_KEYS_DIR", "MODEL_VERIFICATION_DIR",
+                            "BIND_ADDRESS", "HOST_PORT", "BLABLADOR_API_KEY", "MAILGUN_API_KEY"):
+                    env.pop(key, None)
+            env.update(overrides or {})
             if answers is None:
                 result = subprocess.run(["bash", str(launcher)], env=env,
                                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
@@ -171,7 +200,7 @@ esac
             return result, commands
 
     def test_yes_installs_and_failure_preserves_running_containers(self):
-        result, commands = self.launch("yes\n\n\n\n")
+        result, commands = self.launch("y\n\n\n\n")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Existing containers were not stopped", result.stderr)
         install_command = next(c for c in commands if "install_datasets.py" in c)
@@ -182,7 +211,7 @@ esac
     def test_signing_runs_offline_after_install_and_before_startup(self):
         for fail_step in ("", "deployment.sign_repository"):
             with self.subTest(fail_step=fail_step):
-                result, commands = self.launch("yes\n\n\n\n", fail_step=fail_step)
+                result, commands = self.launch("y\n\n\n\n", fail_step=fail_step)
                 signing = next(c for c in commands if "-m deployment.sign_repository /datasets" in c)
                 self.assertIn("--network none", signing)
                 self.assertIn("target=/run/bioautoml/signing.pem,readonly", signing)
@@ -199,7 +228,7 @@ esac
                     self.assertLess(commands.index(signing), commands.index(starts[0]))
 
     def test_no_and_enter_skip_download(self):
-        for answer in ("no", ""):
+        for answer in ("n", ""):
             with self.subTest(answer=answer):
                 result, commands = self.launch(answer + "\n\n\n\n")
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -207,20 +236,20 @@ esac
                 self.assertFalse(any("install_datasets.py" in c or "deployment.sign_repository" in c for c in commands))
 
     def test_invalid_answer_reprompts(self):
-        result, commands = self.launch("maybe\nn\n\n\n\n")
+        result, commands = self.launch("yes\nY\nN\nno\nn\n\n\n\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Please answer yes or no", result.stdout)
+        self.assertEqual(result.stderr.count("Please enter lowercase y or n."), 4)
         self.assertFalse(any("install_datasets.py" in c or "deployment.sign_repository" in c for c in commands))
 
     def test_sample_limit_persists_across_launches(self):
         with tempfile.TemporaryDirectory() as state:
             for answers, expected, prompt in [
                 (None, "yes", None),
-                ("n\n\n\n\n", "yes", "[Y/n]"),
-                ("n\ninvalid\nn\n\n\n", "no", "[Y/n]"),
+                ("n\n\n\n\n", "yes", "[y/n] (default y)"),
+                ("n\ninvalid\nn\n\n\n", "no", "[y/n] (default y)"),
                 (None, "no", None),
-                ("n\n\n\n\n", "no", "[y/N]"),
-                ("n\ny\n\n\n", "yes", "[y/N]"),
+                ("n\n\n\n\n", "no", "[y/n] (default n)"),
+                ("n\ny\n\n\n", "yes", "[y/n] (default n)"),
             ]:
                 with self.subTest(answers=answers, expected=expected):
                     result, commands = self.launch(answers, state_dir=state)
@@ -230,6 +259,30 @@ esac
                     web = next(c for c in commands if c.startswith("run --detach"))
                     self.assertIn(f"--env BIOAUTOML_LIMIT_SAMPLES={expected} ", web)
                     self.assertEqual((Path(state) / "sample-limit").read_text().strip(), expected)
+
+    def test_redeployment_reuses_settings_and_honors_key_overrides(self):
+        for overrides in ({}, {"BLABLADOR_API_KEY": "", "MAILGUN_API_KEY": "replacement"}):
+            with self.subTest(overrides=bool(overrides)):
+                result, commands = self.launch("\n", existing=True, overrides=dict(
+                    TEST_CHECK_KEYS="yes", TEST_EXPECT_B=overrides.get("BLABLADOR_API_KEY", "fixture=one"),
+                    TEST_EXPECT_M=overrides.get("MAILGUN_API_KEY", "fixture=two"), **overrides))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("Reuse credentials and settings", result.stderr)
+                self.assertNotIn("Download and configure", result.stderr)
+                self.assertNotIn("API key (Enter", result.stderr)
+                self.assertNotIn("fixture=", result.stdout + result.stderr)
+                self.assertIn("keys-verified", commands)
+                web = next(c for c in commands if c.startswith("run --detach"))
+                for value in ("127.0.0.2:9234:8501", "/previous/jobs", "/previous/state",
+                              "/previous/datasets", "/previous/trust", "BIOAUTOML_LIMIT_SAMPLES=no"):
+                    self.assertIn(value, web)
+                self.assertTrue(any("/previous/keys/signing.pem" in c for c in commands))
+
+    def test_declining_reuse_opens_setup(self):
+        result, _ = self.launch("n\n\nn\n\n\n\n", existing=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Download and configure", result.stderr)
+        self.assertIn("Blablador API key (Enter", result.stderr)
 
     def test_noninteractive_launch_skips_download(self):
         result, commands = self.launch()

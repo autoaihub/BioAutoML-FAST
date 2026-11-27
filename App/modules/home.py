@@ -7,7 +7,6 @@ import pandas as pd
 from io import StringIO
 from Bio import SeqIO
 import subprocess
-from subprocess import Popen
 import streamlit.components.v1 as components
 import os
 import csv
@@ -15,7 +14,6 @@ import string
 import utils
 import base64
 import joblib
-import shutil
 import time
 import re
 from pathlib import Path
@@ -27,204 +25,6 @@ from utils.db import TaskResultManager, TaskStatus
 from utils.feature_extraction import test_extraction as extract_selected_test_features
 from bioautoml.homology import DEFAULT_IDENTITY, DEFAULT_COVERAGE, validate_homology_settings, homology_warnings
 from bioautoml.model_artifacts import load_model, update_model_summary
-
-def test_extraction(job_path, test_data, model, data_type):
-    datasets = []
-
-    path = run_path(job_path, "feat_extraction", "test")
-    feat_path = run_path(job_path, "feat_extraction")
-
-    try:
-        shutil.rmtree(path)
-    except OSError as e:
-        print("Error: %s - %s." % (e.filename, e.strerror))
-
-    print("Creating Directory...")
-    os.makedirs(path)
-
-    if data_type == "DNA/RNA":
-        for label in test_data:
-            subprocess.run(["python", "other-methods/preprocessing.py",
-                        "-d", "DNA/RNA",
-                        "-i", test_data[label],
-                        "-o", os.path.join(path, f"pre_{label}.fasta")],
-                        cwd="..",
-                        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-
-            datasets.append(feat_path + "/NAC.csv")
-            datasets.append(feat_path + "/DNC.csv")
-            datasets.append(feat_path + "/TNC.csv")
-            datasets.append(feat_path + "/kGap_di.csv")
-            datasets.append(feat_path + "/kGap_tri.csv")
-            datasets.append(feat_path + "/ORF.csv")
-            datasets.append(feat_path + "/Fickett.csv")
-            datasets.append(feat_path + "/Shannon.csv")
-            datasets.append(feat_path + "/FourierBinary.csv")
-            datasets.append(feat_path + "/FourierComplex.csv")
-            datasets.append(feat_path + "/Tsallis.csv")
-            datasets.append(feat_path + "/repDNA.csv")
-
-            commands = [["python", "MathFeature/methods/ExtractionTechniques.py",
-                                "-i", os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/NAC.csv", "-l", label,
-                                "-t", "NAC", "-seq", "1"],
-                        ["python", "MathFeature/methods/ExtractionTechniques.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/DNC.csv", "-l", label,
-                                "-t", "DNC", "-seq", "1"],
-                        ["python", "MathFeature/methods/ExtractionTechniques.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/TNC.csv", "-l", label,
-                                "-t", "TNC", "-seq", "1"],
-                        ["python", "MathFeature/methods/Kgap.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/kGap_di.csv", "-l",
-                                label, "-k", "1", "-bef", "1",
-                                "-aft", "2", "-seq", "1"],
-                        ["python", "MathFeature/methods/Kgap.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/kGap_tri.csv", "-l",
-                                label, "-k", "1", "-bef", "1",
-                                "-aft", "3", "-seq", "1"],
-                        ["python", "MathFeature/methods/CodingClass.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/ORF.csv", "-l", label],
-                        ["python", "other-methods/mathfeature-modified/methods/FickettScore.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/Fickett.csv", "-l", label,
-                                "-seq", "1"],
-                        ["python", "other-methods/EntropyClass.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/Shannon.csv", "-l", label,
-                                "-k", "5", "-e", "Shannon"],
-                        ["python", "other-methods/mathfeature-modified/methods/FourierClass.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/FourierBinary.csv", "-l", label,
-                                "-r", "1"],
-                        ["python", "other-methods/FourierClass.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/FourierComplex.csv", "-l", label,
-                                "-r", "6"],
-                        ["python", "other-methods/TsallisEntropy.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/Tsallis.csv", "-l", label,
-                                "-k", "5", "-q", "2.3"],
-                        ["python", "other-methods/repDNA/repDNA-feat.py", "--file",
-                                os.path.join(path, f"pre_{label}.fasta"), "--output", feat_path + "/repDNA.csv", "--label", label]
-            ]
-
-            processes = [Popen(cmd, cwd="..", stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT) for cmd in commands]
-            for p in processes: p.wait()
-    elif data_type == "Protein":
-        for label in test_data:
-            subprocess.run(["python", "other-methods/preprocessing.py",
-            "-d", "Protein",
-            "-i", test_data[label], 
-            "-o", os.path.join(path, f"pre_{label}.fasta")],
-            cwd="..",
-            stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-
-            datasets.append(feat_path + "/Shannon.csv")
-            datasets.append(feat_path + "/Tsallis_23.csv")
-            datasets.append(feat_path + "/Tsallis_30.csv")
-            datasets.append(feat_path + "/Tsallis_40.csv")
-            datasets.append(feat_path + "/ComplexNetworks.csv")
-            datasets.append(feat_path + "/kGap_di.csv")
-            datasets.append(feat_path + "/AAC.csv")
-            datasets.append(feat_path + "/DPC.csv")
-            datasets.append(feat_path + "/iFeature-features.csv")
-            datasets.append(feat_path + "/Global.csv")
-            datasets.append(feat_path + "/Peptide.csv")
-            
-            commands = [["python", "other-methods/EntropyClass.py",
-                                "-i", os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/Shannon.csv", "-l", label,
-                                "-k", "5", "-e", "Shannon"],
-                        ["python", "other-methods/TsallisEntropy.py",
-                                "-i", os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/Tsallis_23.csv", "-l", label,
-                                "-k", "5", "-q", "2.3"],
-                        ["python", "other-methods/TsallisEntropy.py",
-                                "-i", os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/Tsallis_30.csv", "-l", label,
-                                "-k", "5", "-q", "3.0"],
-                        ["python", "other-methods/TsallisEntropy.py",
-                                "-i", os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/Tsallis_40.csv", "-l", label,
-                                "-k", "5", "-q", "4.0"],
-                        ["python", "MathFeature/methods/ComplexNetworksClass-v2.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/ComplexNetworks.csv", "-l", label,
-                                "-k", "3"],
-                        ["python", "MathFeature/methods/Kgap.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/kGap_di.csv", "-l",
-                                label, "-k", "1", "-bef", "1",
-                                "-aft", "1", "-seq", "3"],
-                        ["python", "other-methods/ExtractionTechniques-Protein.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/AAC.csv", "-l", label,
-                                "-t", "AAC"],
-                        ["python", "other-methods/ExtractionTechniques-Protein.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/DPC.csv", "-l", label,
-                                "-t", "DPC"],
-                        ["python", "other-methods/iFeature-modified/iFeature.py", "--file",
-                                os.path.join(path, f"pre_{label}.fasta"), "--type", "All", "--label", label, 
-                                "--out", feat_path + "/iFeature-features.csv"],
-                        ["python", "other-methods/modlAMP-modified/descriptors.py", "-option",
-                                "global", "-label", label, "-input", os.path.join(path, f"pre_{label}.fasta"), 
-                                "-output", feat_path + "/Global.csv"],
-                        ["python", "other-methods/modlAMP-modified/descriptors.py", "-option",
-                                "peptide", "-label", label, "-input", os.path.join(path, f"pre_{label}.fasta"), 
-                                "-output", feat_path + "/Peptide.csv"],
-            ]
-
-            processes = [Popen(cmd, cwd="..", stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT) for cmd in commands]
-            for p in processes: p.wait()
-
-        text_input = ''
-        for label in test_data:
-            text_input += os.path.join(path, f"pre_{label}.fasta") + '\n' + label + '\n'
-
-        dataset = feat_path + '/Fourier_Integer.csv'
-
-        subprocess.run(['python', 'other-methods/mathfeature-modified/methods/Mappings-Protein.py',
-                        '-n', str(len(test_data)), '-o',
-                        dataset, '-r', '6'], cwd="..", text=True, input=text_input,
-                        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-
-        with open(dataset, 'r') as temp_f:
-            col_count = [len(l.split(",")) for l in temp_f.readlines()]
-
-        colnames = ['Integer_Fourier_' + str(i) for i in range(0, max(col_count))]
-
-        df = pd.read_csv(dataset, names=colnames, header=0)
-        df.rename(columns={df.columns[0]: 'nameseq', df.columns[-1]: 'label'}, inplace=True)
-        df.to_csv(dataset, index=False)
-        datasets.append(dataset)
-
-        dataset = feat_path + '/Fourier_EIIP.csv'
-
-        subprocess.run(['python', 'other-methods/mathfeature-modified/methods/Mappings-Protein.py',
-                        '-n', str(len(test_data)), '-o',
-                        dataset, '-r', '8'], cwd="..", text=True, input=text_input,
-                        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-
-        with open(dataset, 'r') as temp_f:
-            col_count = [len(l.split(",")) for l in temp_f.readlines()]
-
-        colnames = ['EIIP_Fourier_' + str(i) for i in range(0, max(col_count))]
-
-        df = pd.read_csv(dataset, names=colnames, header=0)
-        df.rename(columns={df.columns[0]: 'nameseq', df.columns[-1]: 'label'}, inplace=True)
-        df.to_csv(dataset, index=False)
-        datasets.append(dataset)
-
-    if datasets:
-        datasets = list(dict.fromkeys(datasets))
-        dataframes = pd.concat([pd.read_csv(f) for f in datasets], axis=1)
-        dataframes = dataframes.loc[:, ~dataframes.columns.duplicated()]
-        dataframes = dataframes[~dataframes.nameseq.str.contains("nameseq")]
-
-    y_test = dataframes.pop("label")
-    nameseq_test = dataframes.pop("nameseq")
-    flabeltest = feat_path + '/flabeltest.csv'
-    fnameseqtest = feat_path + '/fnameseqtest.csv'
-    nameseq_test.to_csv(fnameseqtest, index=False, header=True)
-    y_test.to_csv(flabeltest, index=False, header=True)
-
-    path_bio = run_path(job_path, "best_descriptors")
-    if not os.path.exists(path_bio):
-        os.mkdir(path_bio)
-
-    df_train = model["train"]
-
-    common_columns = dataframes.columns.intersection(df_train.columns)
-    df_predict = dataframes[common_columns]
-
-    df_predict.to_csv(os.path.join(path_bio, "best_test.csv"), index=False)
 
 
 def homology_controls(data_type):
@@ -238,7 +38,7 @@ def homology_controls(data_type):
     if data_type == 'Protein':
         st.caption('For short peptides, low identity alone is weak evidence of evolutionary relatedness.')
     st.caption('Defaults: 90% identity and 80% coverage of both sequences, for close-sequence redundancy control. '
-               'Lower thresholds create broader groups. External overlap is reported, not removed. '
+               'Lower thresholds create broader groups. '
                'Post-selection CV is not nested evaluation. Highly connected datasets may not support the required folds.')
     return identity, coverage
 
@@ -949,10 +749,12 @@ def runUI():
             homology_identity, homology_coverage = homology_controls(data_type)
             if testing == 'Test set':
                 filter_test_overlap = st.checkbox(
-                    'Filter test sequences similar to training sequences', value=False,
-                    help='Adds metrics for test sequences without detected training matches at the selected thresholds. '
+                    'Exclude test sequences that match the training set', value=False,
+                    help=f'Save retained FASTAs and evaluate test sequences without exact or detected similar training matches '
+                         f'(identity ≥{homology_identity:g}%, coverage ≥{homology_coverage:g}% of each sequence). '
                          'Original files, predictions and full-test metrics are preserved. Training is unchanged.')
     elif training == "Training set":
+        tuning = True
         pruning = st.checkbox('Trial pruning', value=True,
                               help='Stops unpromising tuning trials during cross-validation. '
                                    'Disabling it can increase training time; time limits remain unchanged.')
@@ -970,26 +772,35 @@ def runUI():
         password = st.text_input("Password to encrypt submission (Optional)", key='home_password', type='password', help="Encrypts completed results. The password is not persisted; the server processes plaintext during execution. Temporary credentials can be lost on restart, requiring resubmission.")
 
     # ── Configuration summary ──────────────────────────────────────────────
-    _summary = []
-    if training == "Training set":
-        _summary.append(f"🎯 <b>Mode:</b> Training a new model")
-        if task:
-            _summary.append(f"📋 <b>Task:</b> {task}")
-        if data_type:
-            _summary.append(f"🧬 <b>Data type:</b> {data_type_label}")
-        if data_type and data_type != "Structured data":
-            _summary.append(f"⚙️ <b>Tuning:</b> {'Yes' if tuning else 'No'}")
-    else:
-        _summary.append("🎯 <b>Mode:</b> Loading an existing model")
-    _summary.append(f"🔬 <b>Validation:</b> {testing}")
+    if sample_data:
+        training, testing = 'Load model', 'Test set'
+        task, data_type = 'Classification', 'Protein'
+        tuning = homology_aware = filter_test_overlap = False
+
+    summary = [('🎯', 'Mode', 'Train a new model' if training == 'Training set' else 'Load an existing model'),
+               ('🔬', 'Evaluation', testing)]
+    if training == 'Training set':
+        summary.extend([('📋', 'Task', task), ('🧬', 'Data type', data_type_label),
+                        ('⚙️', 'Tuning', 'On' if tuning else 'Off'),
+                        ('✂️', 'Trial pruning', 'On' if pruning else 'Off')])
+        if data_type != 'Structured data':
+            summary.append(('🔁', 'Cross-validation', 'Homology-aware' if homology_aware else 'Standard'))
+        if homology_aware:
+            summary.extend([('🧩', 'Minimum identity', f'{homology_identity:g}%'),
+                            ('📏', 'Minimum coverage (each sequence)', f'{homology_coverage:g}%')])
+            if testing == 'Test set':
+                summary.append(('🔍', 'Filter test overlap', 'On' if filter_test_overlap else 'Off'))
     if email:
-        _summary.append("📧 <b>Notify:</b> Yes")
+        summary.append(('📧', 'Email notification', 'On'))
     if password:
-        _summary.append(" 🔒 <b>Encrypted</b>")
+        summary.append(('🔒', 'Encryption', 'On'))
     st.markdown(
         '<div class="config-summary-card">'
         '<strong class="card-title">Current Configuration</strong>'
-        + " &nbsp;·&nbsp; ".join(_summary)
+        + '<div class="config-summary-items">'
+        + ''.join(f'<span><span aria-hidden="true">{icon}</span> <b>{label}:</b> {value}</span>'
+                  for icon, label, value in summary)
+        + '</div>'
         + "</div>",
         unsafe_allow_html=True,
     )
@@ -1081,13 +892,6 @@ def runUI():
                 InternalUploadedFile("examples/home_examples/classification/aminoacid/test/positive.fasta"),
                 InternalUploadedFile("examples/home_examples/classification/aminoacid/test/negative.fasta"),
             ]
-            training = "Load model"
-            testing = "Test set"
-            data_type = "Nucleotide"
-            task = "Classification"
-            tuning = False
-            homology_aware = False
-            filter_test_overlap = False
         else:
             # For non-structured sequence classification, require >= 2 class files
             if task and data_type != "Structured data":
@@ -1223,8 +1027,6 @@ def runUI():
                                 "Test set doesn't have a column named 'label' with numerical values only."
                             )
                         st.stop()
-
-                tuning = True
 
         if homology_aware:
             try:

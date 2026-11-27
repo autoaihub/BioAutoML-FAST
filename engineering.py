@@ -1372,6 +1372,9 @@ if __name__ == '__main__':
 						+ (['--homology_aware', '--homology_identity', str(homology_identity),
 						    '--homology_coverage', str(homology_coverage)] if args.homology_aware else [])
 						+ (['--filter_test_overlap'] if args.filter_test_overlap else []), check=True)
+	if args.filter_test_overlap:
+		from bioautoml.test_overlap import export_filtered_fastas
+		export_filtered_fastas(foutput, fasta_test, fasta_label_test)
 	execution.finish()
 
 ##########################################################################

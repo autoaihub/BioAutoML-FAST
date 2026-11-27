@@ -57,7 +57,7 @@ def homology_warnings(identity, coverage, data_type):
 
 def add_homology_arguments(parser):
     parser.add_argument('--filter_test_overlap', action='store_true',
-                        help='Also evaluate labelled test sequences without detected training matches; requires --homology_aware; preserves full-test results')
+                        help='Exclude detected training matches from an additional labelled test evaluation. With FASTA input, engineering.py also saves retained FASTAs. Requires --homology_aware.')
     # None distinguishes explicit overrides from absent options, including when
     # generation.py reuses assignments made with historical thresholds.
     parser.add_argument('--homology_identity', type=float, default=None,
@@ -128,6 +128,25 @@ def get_cv_folds(y, task, n_splits, seed, groups=None):
     return folds
 
 
+def _fasta_records(filename, label, split, data_type, task):
+    source = source_info(filename, f'{split}_{label}')
+    with open(filename) as handle:
+        for index, record in enumerate(SeqIO.parse(handle, 'fasta')):
+            name = sequence_id(filename, f'{split}_{label}', index, record.name, source=source)
+            sequence = str(record.seq).upper()
+            if data_type == 'DNA/RNA':
+                sequence = sequence.replace('U', 'T')
+            if not sequence:
+                raise ValueError(f'Empty sequence: {name}')
+            target = None if label == 'Predicted' else str(label)
+            if task == 1 and target is not None:
+                target = str(float(record.id.split('|')[-1]))
+            yield {'sequence_id': name, 'original_id': record.id,
+                   'original_header': record.description, 'record_number': index + 1,
+                   'source_id': source['source_id'],
+                   'source': Path(filename).name, 'sequence': sequence, 'label': target}
+
+
 def read_sequences(files, labels, split, data_type, task):
     """Map original FASTAs to the same source-qualified IDs as preprocessing.py.
 
@@ -139,24 +158,12 @@ def read_sequences(files, labels, split, data_type, task):
     records = []
     seen = set()
     for filename, label in sorted(zip(files, labels), key=lambda pair: (str(pair[1]), str(Path(pair[0]).resolve()))):
-        source = source_info(filename, f'{split}_{label}')
-        for index, record in enumerate(SeqIO.parse(filename, 'fasta')):
-            name = sequence_id(filename, f'{split}_{label}', index, record.name, source=source)
+        for record in _fasta_records(filename, label, split, data_type, task):
+            name = record['sequence_id']
             if name in seen:
                 raise ValueError(f'Ambiguous source-qualified sequence identifier: {name}')
             seen.add(name)
-            sequence = str(record.seq).upper()
-            if data_type == 'DNA/RNA':
-                sequence = sequence.replace('U', 'T')
-            if not sequence:
-                raise ValueError(f'Empty sequence: {name}')
-            target = None if label == 'Predicted' else str(label)
-            if task == 1 and target is not None:
-                target = str(float(record.id.split('|')[-1]))
-            records.append({'sequence_id': name, 'original_id': record.id,
-                            'original_header': record.description, 'record_number': index + 1,
-                            'source_id': source['source_id'],
-                            'source': Path(filename).name, 'sequence': sequence, 'label': target})
+            records.append(record)
     return sorted(records, key=lambda record: record['sequence_id'])
 
 
@@ -317,15 +324,21 @@ def get_homology_folds(report, sequence_ids, task, seed, n_splits=5):
 
 
 @timed('overlap_audit')
-def audit_overlap(train, test, data_type, enabled, output, n_cpu, identity=DEFAULT_IDENTITY, coverage=DEFAULT_COVERAGE):
+def audit_overlap(train, test, data_type, enabled, output, n_cpu, identity=DEFAULT_IDENTITY, coverage=DEFAULT_COVERAGE, *, repository=False):
     """Audit original inputs without modifying groups, training or test membership."""
     started = time.monotonic()
     threshold, minimum_coverage = validate_homology_settings(identity, coverage)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    exact_index = {}
-    for i, record in enumerate(train):
-        exact_index.setdefault(record['sequence'], []).append(i)
+    # Index only matching training records. Repository inference can stream a large training FASTA.
+    exact_index = {query['sequence']: [] for query in test}
+    training_samples = 0
+    training_labels_known = True
+    for index, record in enumerate(train):
+        training_samples += 1
+        training_labels_known = training_labels_known and record['label'] is not None
+        if record['sequence'] in exact_index:
+            exact_index[record['sequence']].append((index, record))
     exact_queries, similar_queries, conflicts = set(), set(), 0
     exact_pairs = set()
     fields = ['test_sequence_id', 'train_sequence_id', 'exact', 'identity', 'test_coverage',
@@ -334,29 +347,30 @@ def audit_overlap(train, test, data_type, enabled, output, n_cpu, identity=DEFAU
                    'test_record_number', 'train_record_number']
     def name_values(query, target):
         return [test[query].get('original_id', test[query]['sequence_id']),
-                train[target].get('original_id', train[target]['sequence_id']),
-                test[query].get('source', ''), train[target].get('source', ''),
-                test[query].get('record_number', ''), train[target].get('record_number', '')]
+                target.get('original_id', target['sequence_id']),
+                test[query].get('source', ''), target.get('source', ''),
+                test[query].get('record_number', ''), target.get('record_number', '')]
     with (output / 'overlap_matches.csv').open('w') as handle:
         writer = csv.DictWriter(handle, fieldnames=fields + name_fields)
         writer.writeheader()
         for query, record in enumerate(test):
-            for target in exact_index.get(record['sequence'], []):
-                known_labels = record['label'] is not None and train[target]['label'] is not None
-                conflict = record['label'] != train[target]['label'] if known_labels else None
+            for target, target_record in exact_index[record['sequence']]:
+                known_labels = record['label'] is not None and target_record['label'] is not None
+                conflict = record['label'] != target_record['label'] if known_labels else None
                 conflicts += int(bool(conflict))
                 exact_queries.add(query)
-                exact_pairs.add((query, target))
-                writer.writerow(dict(zip(fields + name_fields, [record['sequence_id'], train[target]['sequence_id'],
-                                                   True, 1.0, 1.0, 1.0, conflict] + name_values(query, target))))
+                if enabled:
+                    exact_pairs.add((query, target))
+                writer.writerow(dict(zip(fields + name_fields, [record['sequence_id'], target_record['sequence_id'],
+                                                   True, 1.0, 1.0, 1.0, conflict] + name_values(query, target_record))))
         if enabled and test:
             similar_queries.update(exact_queries)
             for query, target, match_identity, qcov, tcov in search_sequences(test, train, data_type, output / 'test_search', n_cpu, identity, coverage):
                 similar_queries.add(query)
                 if (query, target) not in exact_pairs:
                     writer.writerow(dict(zip(fields + name_fields, [test[query]['sequence_id'], train[target]['sequence_id'],
-                                                       False, match_identity, qcov, tcov, 'not assessed for nonidentical sequences'] + name_values(query, target))))
-    report = {'test_samples': len(test), 'training_samples': len(train),
+                                                       False, match_identity, qcov, tcov, 'not assessed for nonidentical sequences'] + name_values(query, train[target]))))
+    report = {'test_samples': len(test), 'training_samples': training_samples,
               'exact_status': 'assessed' if test else 'not assessed: no external test sequences',
               'similarity_status': 'assessed' if enabled and test else 'not assessed',
               'exact_test_sequences': len(exact_queries),
@@ -364,19 +378,45 @@ def audit_overlap(train, test, data_type, enabled, output, n_cpu, identity=DEFAU
               'similar_test_sequences_including_exact': len(similar_queries) if enabled and test else None,
               'similar_test_percent_including_exact': 100 * len(similar_queries) / len(test) if enabled and test else None,
               'conflicting_exact_pairs': conflicts, 'original_partitions_preserved': True,
-              'label_conflicts_status': ('assessed' if all(record['label'] is not None for record in train + test)
+              'label_conflicts_status': ('assessed' if training_labels_known and all(record['label'] is not None for record in test)
                                          else 'not assessed for pairs with unknown labels') if test else 'not assessed',
               'exact_definition': 'equal full-length uppercase sequences; nucleotide U normalized to T; forward orientation',
               'minimum_identity': threshold if enabled else None,
               'minimum_query_and_target_coverage': minimum_coverage if enabled else None,
               'mmseqs_version': MMSEQS_VERSION if enabled and test else None,
               'minutes': (time.monotonic() - started) / 60}
+    if repository:
+        report['scope'] = 'repository_prediction'
     (output / 'overlap_report.json').write_text(json.dumps(report, indent=2))
     print(f'Train-test overlap: {len(exact_queries)}/{len(test)} exact; similarity {report["similarity_status"]}. '
           f'Audit took {report["minutes"]:.3f} minutes.', flush=True)
-    if exact_queries or similar_queries:
+    if not repository and (exact_queries or similar_queries):
         print('WARNING: detected train-test sequence overlap; external scores may benefit from similarity.', flush=True)
     return report
+
+
+def audit_repository_overlap(dataset_run, test_files, data_type, task, output):
+    """Compare the submitted FASTAs with the selected repository model's original training inputs."""
+    run = Path(dataset_run)
+    directory = run.parents[1] / 'train'
+    files = sorted(p for p in directory.glob('*') if p.is_file() and
+                   p.suffix.lower() in {'.fa', '.fas', '.fasta', '.faa', '.fna', '.ffn', '.frn'})
+    sources = run / 'reports/sequence_sources.json'
+    if sources.is_file():
+        expected = {s['output_name'].removeprefix('pre_') for s in json.loads(sources.read_text()).values()
+                    if s['split'] == 'train'}
+        if expected != {p.name for p in files}:
+            files = []
+    if not files or any(p.stat().st_size == 0 for p in files):
+        output = Path(output)
+        output.mkdir(parents=True, exist_ok=True)
+        (output / 'overlap_report.json').write_text(json.dumps({
+            'scope': 'repository_prediction', 'exact_status': 'unavailable',
+            'reason': 'The complete training FASTA set is unavailable for this repository model.'}))
+        return
+    train = (record for path in files for record in _fasta_records(path, path.stem, 'train', data_type, task))
+    test = read_sequences(list(test_files.values()), list(test_files), 'test', data_type, task)
+    audit_overlap(train, test, data_type, enabled=False, output=output, n_cpu=1, repository=True)
 
 
 def prepare_homology(fasta_train, labels_train, fasta_test, labels_test, data_type, task, seed, output, enabled=False, n_cpu=-1,

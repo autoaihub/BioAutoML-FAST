@@ -22,6 +22,7 @@ from utils.tasks import manager
 import tarfile
 import io
 import shutil
+import logging
 from cryptography.fernet import Fernet
 from st_aggrid import AgGrid, GridOptionsBuilder, ColumnsAutoSizeMode
 import shap
@@ -32,6 +33,9 @@ from bioautoml.model_artifacts import get_model_info, load_model, model_fingerpr
 from utils.privacy import derive_key_from_password
 from utils.retention import is_expired, create_job_temp, remove_job_temp, job_lock
 from contextlib import ExitStack
+from functools import partial
+from pathlib import Path
+from bioautoml.results_download import results_zip
 import uuid
 import re
 
@@ -80,6 +84,34 @@ def clear_job_data():
         if key in {'model', 'reducer', '_reduction_fig', '_model_download_ready',
                    '_result_section', '_model_fingerprint', '_loaded_job_path'} or key.startswith(('_dl_', '_shap_')):
             st.session_state.pop(key, None)
+
+
+def training_statistics(job_path, model):
+    if 'train_stats' in model:
+        return model['train_stats']
+    report = Path(run_path(job_path, 'train_stats.csv'))
+    if report.is_file():
+        return pd.read_csv(report)
+    # Earlier repository prediction jobs link to the model in its original run.
+    model_path = Path(run_path(job_path, 'trained_model.sav'))
+    if model_path.is_symlink():
+        target = model_path.resolve()
+        if target.is_relative_to(Path('datasets').resolve()) and target.match('*/runs/run_1/model/trained_model.sav'):
+            report = Path(run_path(target.parents[1], 'train_stats.csv'))
+            if report.is_file():
+                return pd.read_csv(report)
+    return None
+
+
+def download_opened_results(job_path, web_job):
+    # A deferred Streamlit download executes after the render's job lock is released.
+    if web_job:
+        with job_lock(web_job):
+            record = manager.get_result(web_job)
+            if not record or record['status'] != 'success' or is_expired(record):
+                raise ValueError('These results are no longer available.')
+            return results_zip(job_path)
+    return results_zip(job_path)
 
 
 def model_download():
@@ -274,7 +306,8 @@ def dimensionality_reduction():
 
         if "label_encoder" not in st.session_state["model"]:
             if evaluation == "Training set":
-                class_label = st.session_state["model"]["train_stats"]["class"].item()
+                stats = training_statistics(st.session_state["job_path"], st.session_state["model"])
+                class_label = stats["class"].item() if stats is not None else "Training set"
             else:
                 class_label = pd.read_csv(run_path(st.session_state["job_path"], "test_stats.csv"))["class"].item()
             labels["label"] = class_label
@@ -570,7 +603,8 @@ def feature_distribution():
         # Get unique labels and assign colors
         if "label_encoder" not in st.session_state["model"]:
             if evaluation == "Training set":
-                class_label = st.session_state["model"]["train_stats"]["class"].item()
+                stats = training_statistics(st.session_state["job_path"], st.session_state["model"])
+                class_label = stats["class"].item() if stats is not None else "Training set"
             else:
                 class_label = pd.read_csv(run_path(st.session_state["job_path"], "test_stats.csv"))["class"].item()
             labels["label"] = class_label
@@ -756,6 +790,7 @@ def sequence_overlap_report():
             audit = json.load(handle)
     with st.container(border=True):
         st.markdown('**Sequence overlap**')
+        repository = audit.get('scope') == 'repository_prediction'
         if report:
             if report.get('enabled'):
                 st.write(f'Homology-aware CV · identity ≥{report["minimum_identity"] * 100:g}% · '
@@ -764,9 +799,17 @@ def sequence_overlap_report():
                     st.warning(f'Detected cross-fold violations: {report["detected_cross_fold_violations"]}.')
             else:
                 st.write('Standard CV · homology-aware grouping disabled.')
-        else:
+        elif not repository:
             st.caption('CV separation: not recorded for this job.')
-        if audit.get('test_samples'):
+        if repository and audit.get('exact_status') == 'unavailable':
+            st.info(audit['reason'])
+            return
+        if repository:
+            st.metric('Exact matches to training sequences',
+                      f'{audit["exact_test_sequences"]}/{audit["test_samples"]} ({audit["exact_test_percent"]:.1f}%)')
+            st.caption('Each submitted sequence counts once if it matches any full-length training sequence. '
+                       'All submitted sequences are included in the predictions.')
+        elif audit.get('test_samples'):
             exact_column, similar_column = st.columns(2)
             exact_column.metric('Exact matches',
                                 f'{audit["exact_test_sequences"]}/{audit["test_samples"]} ({audit["exact_test_percent"]:.1f}%)',
@@ -827,13 +870,16 @@ def performance_metrics(task):
             st.dataframe(pd.read_csv(metrics_path), hide_index=True)
             if filtered['metric_limitations']:
                 st.warning('Some filtered metrics could not be evaluated; see their status in the table.')
-            for filename, file_path in (
-                ('filtered_test_metrics.csv', metrics_path),
-                ('test_filter_membership.csv', run_path(st.session_state['job_path'], 'homology', 'test_filter_membership.csv')),
-            ):
-                with open(file_path, 'rb') as handle:
-                    st.download_button(f'Download {filename}', handle.read(), file_name=filename,
-                                       key=f'filtered_{filename}')
+            root = Path(st.session_state['job_path'])
+            if not filtered['retained_test_samples']:
+                st.info('0 sequences retained. Every test sequence matched the training set, so filtered scores are unavailable.')
+            downloads = [Path(metrics_path), root / 'results/predictions/filtered_test_predictions.csv',
+                         root / 'reports/homology/test_filter_membership.csv']
+            downloads.extend(sorted((root / 'results/filtered_test_fastas').glob('*.fasta')))
+            for path in downloads:
+                if path.is_file():
+                    st.download_button(f'Download {path.name}', data=path.read_bytes, file_name=path.name,
+                                       key=f'filtered_{path.name}', on_click='ignore')
 
     with st.expander("What **Performance Metrics** shows"):
         st.info(
@@ -1862,6 +1908,14 @@ def _runUI():
                 st.session_state["_loaded_job_path"] = st.session_state["job_path"]
                 st.session_state['_model_fingerprint'] = fingerprint
 
+            opened_path = Path(st.session_state['job_path']).resolve()
+            web_job = st.session_state.get('_loaded_web_job')
+            download_name = web_job or opened_path.parent.parent.name
+            st.download_button(
+                'Download results (.zip)', data=partial(download_opened_results, opened_path, web_job),
+                file_name=f'{download_name}_results.zip', mime='application/zip', on_click='ignore',
+                key=f'results_zip_{download_name}', help='Saved reports and results, excluding the model and feature matrices.',
+            )
             if os.path.exists(path_model):
                 if "model" not in st.session_state:
                     with st.spinner("Loading trained model..."):
@@ -1869,10 +1923,7 @@ def _runUI():
                 model = st.session_state['model']
                 validate_model_support(model)
                 show_execution_performance(st.session_state['job_path'])
-                if 'train_stats' in model:
-                    train_stats = model['train_stats']
-                else:
-                    train_stats = pd.read_csv(run_path(st.session_state['job_path'], 'train_stats.csv'))
+                train_stats = training_statistics(st.session_state['job_path'], model)
             else:
                 st.error('The trained model file is missing from this job.')
                 return
@@ -1959,8 +2010,10 @@ def _runUI():
 
                 st.markdown("**Training set**")
 
-                train_stats_formatted = train_stats.style.format(thousands=",")
-                st.dataframe(train_stats_formatted, hide_index=True, use_container_width=True)
+                if train_stats is None:
+                    st.caption("Training-set statistics are unavailable for this saved model.")
+                else:
+                    st.dataframe(train_stats.style.format(thousands=","), hide_index=True, use_container_width=True)
 
                 if df_job_info["testing_set"].item() != "No test set":
                     st.markdown("**Test/Prediction set**")
@@ -1989,5 +2042,6 @@ def _runUI():
                 if tab.open:
                     with tab:
                         renderers[section]()
-    except Exception as e:
-        st.error(f"An error occurred. Submit a new job.")
+    except Exception:
+        logging.getLogger(__name__).exception("Failed to display saved job results")
+        st.error("Could not display these results. Reopen the job using its Job ID.")

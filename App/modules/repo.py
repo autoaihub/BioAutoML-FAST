@@ -7,8 +7,10 @@ import pandas as pd
 import string
 from secrets import choice
 import subprocess
-from subprocess import Popen
+from html import escape
+import unicodedata
 import bibtexparser
+from bibtexparser.latexenc import latex_to_unicode
 import utils
 import base64
 import joblib
@@ -23,204 +25,7 @@ import re
 import tempfile
 from utils.feature_extraction import test_extraction as extract_selected_test_features
 from bioautoml.model_artifacts import load_model
-
-def test_extraction(job_path, test_data, model, data_type):
-    datasets = []
-
-    path = run_path(job_path, "feat_extraction", "test")
-    feat_path = run_path(job_path, "feat_extraction")
-
-    try:
-        shutil.rmtree(path)
-    except OSError as e:
-        print("Error: %s - %s." % (e.filename, e.strerror))
-
-    print("Creating Directory...")
-    os.makedirs(path)
-
-    if data_type == "DNA/RNA":
-        for label in test_data:
-            subprocess.run(["python", "other-methods/preprocessing.py",
-            "-i", test_data[label],
-            "-d", data_type,
-            "-o", os.path.join(path, f"pre_{label}.fasta")],
-            cwd="..", stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT
-            )
-
-            datasets.append(feat_path + "/NAC.csv")
-            datasets.append(feat_path + "/DNC.csv")
-            datasets.append(feat_path + "/TNC.csv")
-            datasets.append(feat_path + "/kGap_di.csv")
-            datasets.append(feat_path + "/kGap_tri.csv")
-            datasets.append(feat_path + "/ORF.csv")
-            datasets.append(feat_path + "/Fickett.csv")
-            datasets.append(feat_path + "/Shannon.csv")
-            datasets.append(feat_path + "/FourierBinary.csv")
-            datasets.append(feat_path + "/FourierComplex.csv")
-            datasets.append(feat_path + "/Tsallis.csv")
-            datasets.append(feat_path + "/repDNA.csv")
-
-            commands = [["python", "MathFeature/methods/ExtractionTechniques.py",
-                                "-i", os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/NAC.csv", "-l", label,
-                                "-t", "NAC", "-seq", "1"],
-                        ["python", "MathFeature/methods/ExtractionTechniques.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/DNC.csv", "-l", label,
-                                "-t", "DNC", "-seq", "1"],
-                        ["python", "MathFeature/methods/ExtractionTechniques.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/TNC.csv", "-l", label,
-                                "-t", "TNC", "-seq", "1"],
-                        ["python", "MathFeature/methods/Kgap.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/kGap_di.csv", "-l",
-                                label, "-k", "1", "-bef", "1",
-                                "-aft", "2", "-seq", "1"],
-                        ["python", "MathFeature/methods/Kgap.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/kGap_tri.csv", "-l",
-                                label, "-k", "1", "-bef", "1",
-                                "-aft", "3", "-seq", "1"],
-                        ["python", "MathFeature/methods/CodingClass.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/ORF.csv", "-l", label],
-                        ["python", "other-methods/mathfeature-modified/methods/FickettScore.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/Fickett.csv", "-l", label,
-                                "-seq", "1"],
-                        ["python", "other-methods/EntropyClass.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/Shannon.csv", "-l", label,
-                                "-k", "5", "-e", "Shannon"],
-                        ["python", "other-methods/mathfeature-modified/methods/FourierClass.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/FourierBinary.csv", "-l", label,
-                                "-r", "1"],
-                        ["python", "other-methods/FourierClass.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/FourierComplex.csv", "-l", label,
-                                "-r", "6"],
-                        ["python", "other-methods/TsallisEntropy.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/Tsallis.csv", "-l", label,
-                                "-k", "5", "-q", "2.3"],
-                        ["python", "other-methods/repDNA/repDNA-feat.py", "--file",
-                                os.path.join(path, f"pre_{label}.fasta"), "--output", feat_path + "/repDNA.csv", "--label", label]
-            ]
-
-            processes = [Popen(cmd, cwd="..", stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT) for cmd in commands]
-            for p in processes: p.wait()
-    elif data_type == "Protein":
-        for label in test_data:
-            subprocess.run(["python", "other-methods/preprocessing.py",
-            "-i", test_data[label],
-            "-d", data_type,
-            "-o", os.path.join(path, f"pre_{label}.fasta")],
-            cwd="..", stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT
-            )
-
-            datasets.append(feat_path + "/Shannon.csv")
-            datasets.append(feat_path + "/Tsallis_23.csv")
-            datasets.append(feat_path + "/Tsallis_30.csv")
-            datasets.append(feat_path + "/Tsallis_40.csv")
-            datasets.append(feat_path + "/ComplexNetworks.csv")
-            datasets.append(feat_path + "/kGap.csv")
-            datasets.append(feat_path + "/AAC.csv")
-            datasets.append(feat_path + "/DPC.csv")
-            datasets.append(feat_path + "/iFeature-features.csv")
-            datasets.append(feat_path + "/Global.csv")
-            datasets.append(feat_path + "/Peptide.csv")
-            
-            commands = [["python", "other-methods/EntropyClass.py",
-                                "-i", os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/Shannon.csv", "-l", label,
-                                "-k", "5", "-e", "Shannon"],
-                        ["python", "other-methods/TsallisEntropy.py",
-                                "-i", os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/Tsallis_23.csv", "-l", label,
-                                "-k", "5", "-q", "2.3"],
-                        ["python", "other-methods/TsallisEntropy.py",
-                                "-i", os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/Tsallis_30.csv", "-l", label,
-                                "-k", "5", "-q", "3.0"],
-                        ["python", "other-methods/TsallisEntropy.py",
-                                "-i", os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/Tsallis_40.csv", "-l", label,
-                                "-k", "5", "-q", "4.0"],
-                        ["python", "MathFeature/methods/ComplexNetworksClass-v2.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/ComplexNetworks.csv", "-l", label,
-                                "-k", "3"],
-                        ["python", "MathFeature/methods/Kgap.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/kGap.csv", "-l",
-                                label, "-k", "1", "-bef", "1",
-                                "-aft", "1", "-seq", "3"],
-                        ["python", "other-methods/ExtractionTechniques-Protein.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/AAC.csv", "-l", label,
-                                "-t", "AAC"],
-                        ["python", "other-methods/ExtractionTechniques-Protein.py", "-i",
-                                os.path.join(path, f"pre_{label}.fasta"), "-o", feat_path + "/DPC.csv", "-l", label,
-                                "-t", "DPC"],
-                        ["python", "other-methods/iFeature-modified/iFeature.py", "--file",
-                                os.path.join(path, f"pre_{label}.fasta"), "--type", "All", "--label", label, 
-                                "--out", feat_path + "/iFeature-features.csv"],
-                        ["python", "other-methods/modlAMP-modified/descriptors.py", "-option",
-                                "global", "-label", label, "-input", os.path.join(path, f"pre_{label}.fasta"), 
-                                "-output", feat_path + "/Global.csv"],
-                        ["python", "other-methods/modlAMP-modified/descriptors.py", "-option",
-                                "peptide", "-label", label, "-input", os.path.join(path, f"pre_{label}.fasta"), 
-                                "-output", feat_path + "/Peptide.csv"],
-            ]
-
-            processes = [Popen(cmd, cwd="..", stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT) for cmd in commands]
-            for p in processes: p.wait()
-
-        text_input = ''
-        for label in test_data:
-            text_input += os.path.join(path, f"pre_{label}.fasta") + '\n' + label + '\n'
-
-        dataset = feat_path + '/Fourier_Integer.csv'
-
-        subprocess.run(['python', 'other-methods/mathfeature-modified/methods/Mappings-Protein.py',
-                        '-n', str(len(test_data)), '-o',
-                        dataset, '-r', '6'], cwd="..", text=True, input=text_input,
-                        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-
-        with open(dataset, 'r') as temp_f:
-            col_count = [len(l.split(",")) for l in temp_f.readlines()]
-
-        colnames = ['Integer_Fourier_' + str(i) for i in range(0, max(col_count))]
-
-        df = pd.read_csv(dataset, names=colnames, header=0)
-        df.rename(columns={df.columns[0]: 'nameseq', df.columns[-1]: 'label'}, inplace=True)
-        df.to_csv(dataset, index=False)
-        datasets.append(dataset)
-
-        dataset = feat_path + '/Fourier_EIIP.csv'
-
-        subprocess.run(['python', 'other-methods/mathfeature-modified/methods/Mappings-Protein.py',
-                        '-n', str(len(test_data)), '-o',
-                        dataset, '-r', '8'], cwd="..", text=True, input=text_input,
-                        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
-
-        with open(dataset, 'r') as temp_f:
-            col_count = [len(l.split(",")) for l in temp_f.readlines()]
-
-        colnames = ['EIIP_Fourier_' + str(i) for i in range(0, max(col_count))]
-
-        df = pd.read_csv(dataset, names=colnames, header=0)
-        df.rename(columns={df.columns[0]: 'nameseq', df.columns[-1]: 'label'}, inplace=True)
-        df.to_csv(dataset, index=False)
-        datasets.append(dataset)
-
-    if datasets:
-        datasets = list(dict.fromkeys(datasets))
-        dataframes = pd.concat([pd.read_csv(f) for f in datasets], axis=1)
-        dataframes = dataframes.loc[:, ~dataframes.columns.duplicated()]
-        dataframes = dataframes[~dataframes.nameseq.str.contains("nameseq")]
-
-    y_test = dataframes.pop("label")
-    nameseq_test = dataframes.pop("nameseq")
-    flabeltest = feat_path + '/flabeltest.csv'
-    fnameseqtest = feat_path + '/fnameseqtest.csv'
-    nameseq_test.to_csv(fnameseqtest, index=False, header=True)
-    y_test.to_csv(flabeltest, index=False, header=True)
-
-    path_bio = run_path(job_path, "best_descriptors")
-    if not os.path.exists(path_bio):
-        os.mkdir(path_bio)
-
-    df_train = model["train"]
-
-    common_columns = dataframes.columns.intersection(df_train.columns)
-    df_predict = dataframes[common_columns]
-
-    df_predict.to_csv(os.path.join(path_bio, "best_test.csv"), index=False)
+from bioautoml.homology import audit_repository_overlap
 
 
 @web_execution
@@ -245,6 +50,10 @@ def submit_job(dataset_path, test_files, predict_path, data_type, training, test
 
             # Create symbolic link
             os.symlink(save_path, link_path)
+            train_stats = run_path(dataset_path, "train_stats.csv")
+            if os.path.isfile(train_stats):
+                shutil.copyfile(train_stats, run_path(job_path, "train_stats.csv"))
+
 
             command = [
                 "python",
@@ -356,6 +165,9 @@ def submit_job(dataset_path, test_files, predict_path, data_type, training, test
                         command.extend(["--test_label", run_path(job_path, "feat_extraction/flabeltest.csv")])
                         command.extend(["--test_nameseq", run_path(job_path, "feat_extraction/fnameseqtest.csv")])
 
+                    audit_repository_overlap(dataset_path, test_fasta, data_type,
+                                             0 if "label_encoder" in model else 1, run_path(job_path, "homology"))
+
             command.extend(["--n_cpu", "-1"])
             command.extend(["--output", job_path])
 
@@ -366,24 +178,32 @@ def submit_job(dataset_path, test_files, predict_path, data_type, training, test
         print(f"Error in job processing: {e}")
         raise
 
+def citation_field(value):
+    text = latex_to_unicode(value)
+    # TeX uses a dotless i under accents. Restore the ordinary accented letter.
+    text = re.sub(r"ı(?=[\u0300-\u036f])", "i", text)
+    text = unicodedata.normalize("NFC", text)
+    return escape(" ".join(text.split()), quote=False)
+
+
 @st.cache_resource
 def bibtex_to_dict(bib_file="references.bib"):
     bib_path = os.path.join(os.path.abspath("datasets"), bib_file)
-    with open(bib_path) as bibtex_file:
+    with open(bib_path, encoding="utf-8") as bibtex_file:
         bib = bibtexparser.load(bibtex_file)
 
     citation_dict = {}
 
     for entry in bib.entries:
         key = entry.get("ID")
-        author = entry.get("author", "").replace("\n", " ")
-        title = entry.get("title", "")
-        journal = entry.get("journal", entry.get("booktitle", ""))
-        year = entry.get("year", "")
-        doi = entry.get("doi", "")
+        author = citation_field(entry.get("author", ""))
+        title = citation_field(entry.get("title", ""))
+        title = re.sub(r"(?<=\w)′ s\b", "’s", title)
+        journal = citation_field(entry.get("journal") or entry.get("booktitle", ""))
+        year = citation_field(entry.get("year", ""))
+        doi = escape(entry.get("doi", "").strip())
 
-        citation = f"{author} ({year}). *{title}*. {journal}. {doi}"
-
+        citation = f"{author} ({year}). <em>{title}</em>. {journal}. {doi}".rstrip()
         citation_dict[key] = citation
 
     return citation_dict
@@ -805,8 +625,8 @@ def runUI():
         keys = [k.strip() for k in cite_key.split(",")]
 
         # Retrieve each citation (or a not-found warning)
-        citation_text = " ; ".join(
-            citation_dict.get(k, f"[Citation not found for key {k}]")
+        citation_text = "<br>".join(
+            citation_dict.get(k, f"[Citation not found for key {escape(k)}]")
             for k in keys
         )
 

@@ -1,0 +1,2 @@
+ACC,std_ACC,Sn,std_Sn,Sp,std_Sp,F1,std_F1,MCC,std_MCC,AUC,std_AUC,ACC_B,std_ACC_B,kappa,std_kappa,gmean,std_gmean
+0.85,0.03,0.848,0.0711,0.852,0.076,0.8492,0.0315,0.7065,0.0613,0.9248,0.0274,0.85,0.03,0.7,0.06,0.8473,0.03

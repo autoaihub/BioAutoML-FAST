@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from urllib.request import urlopen
+from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -164,10 +165,17 @@ with tempfile.TemporaryDirectory() as temporary:
             expect(page.get_by_role('textbox', name='Enter Job ID', exact=True)).to_have_value(identifier)
             page.get_by_role('button', name='Submit', exact=True).click()
             page.get_by_text('Summary Statistics', exact=True).wait_for(state='visible', timeout=90000)
+            with page.expect_download() as download:
+                page.get_by_role('button', name='Download results (.zip)', exact=True).click()
+            with ZipFile(download.value.path()) as archive:
+                names = set(archive.namelist())
+                assert 'results/predictions/test_predictions.csv' in names
+                assert not any(name.startswith(('model/', 'work/', 'inputs/')) for name in names)
+                assert 'results/descriptors/best_train.csv' not in names
             page.get_by_role('tab', name='Model Information', exact=True).wait_for(state='visible')
             page.get_by_role('tab', name='Predictions', exact=True).click()
             assert page.locator('[data-testid="stException"]').count() == 0
-            assert page.get_by_text('An error occurred. Submit a new job.', exact=True).count() == 0
+            assert page.get_by_text('Could not display these results.', exact=False).count() == 0
         except Exception:
             page.screenshot(path=str(artifacts / 'example-failure.png'), full_page=True)
             raise
@@ -327,11 +335,16 @@ verify_signature(manifest, signature, check_packages=False)
             page.get_by_text('Homology-aware cross-validation', exact=True).click()
             page.get_by_role('combobox', name=re.compile('Testing')).click()
             page.get_by_role('option', name='Test set', exact=True).click()
-            filter_label = 'Filter test sequences similar to training sequences'
+            summary = page.locator('.config-summary-card')
+            expect(summary).to_contain_text('Trial pruning: On')
+            expect(summary).to_contain_text('Cross-validation: Homology-aware')
+            expect(summary).to_contain_text('Filter test overlap: Off')
+            filter_label = 'Exclude test sequences that match the training set'
             page.get_by_text(filter_label, exact=True).wait_for(state='visible')
             assert not page.get_by_role('checkbox', name=filter_label, exact=True).is_checked()
             page.get_by_text(filter_label, exact=True).click()
             expect(page.get_by_role('checkbox', name=filter_label, exact=True)).to_be_checked()
+            expect(summary).to_contain_text('Filter test overlap: On')
             page.get_by_role('combobox', name=re.compile('Testing')).click()
             page.get_by_role('option', name='Prediction set', exact=True).click()
             page.get_by_text(filter_label, exact=True).wait_for(state='detached')

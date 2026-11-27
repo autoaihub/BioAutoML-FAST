@@ -34,11 +34,7 @@ jobs
 !/App/datasets/dataset*/test/**
 /App/datasets/dataset*/shared/
 /manuscript/*
-!/manuscript/experiments/
-!/manuscript/experiments/scripts/
-!/manuscript/experiments/scripts/*.py
-!/manuscript/tables/
-!/manuscript/tables/**
+!/manuscript/figures/
 .benchmark/
 
 # Keep generated Python files ignored after manuscript inclusion rules.

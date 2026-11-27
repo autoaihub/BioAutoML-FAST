@@ -1,9 +1,12 @@
 """Additional holdout evaluation after excluding detected train-test matches."""
+import csv
 import json
+from tempfile import TemporaryDirectory
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from Bio import SeqIO
 from sklearn.metrics import (accuracy_score, balanced_accuracy_score, f1_score,
                              matthews_corrcoef, mean_absolute_error, mean_squared_error,
                              r2_score, roc_auc_score)
@@ -74,6 +77,31 @@ def test_filter_mask(output, train_ids, test_ids, test_labels, task, homology_re
     })
     membership.to_csv(path / 'test_filter_membership.csv', index=False)
     return mask
+
+
+def export_filtered_fastas(output, files, labels):
+    """Apply the evaluated membership to the original records, including repeated IDs."""
+    from bioautoml.sequence_names import sequence_id, source_info
+
+    with open(run_path(output, 'homology', 'test_filter_membership.csv'), newline='') as handle:
+        membership = {row['sequence_id']: row['retained'] == 'True' for row in csv.DictReader(handle)}
+
+    destination = Path(output) / 'results' / 'filtered_test_fastas'
+    with TemporaryDirectory(dir=destination.parent) as temp:
+        staged = Path(temp) / destination.name
+        staged.mkdir()
+        for filename, label in zip(files, labels, strict=True):
+            split = f'test_{label}'
+            source = source_info(filename, split, root=output)
+            retained_fasta = staged / (source['token'] + '.fasta')
+            with open(filename) as original, retained_fasta.open('x') as handle:
+                for index, record in enumerate(SeqIO.parse(original, 'fasta')):
+                    identifier = sequence_id(filename, split, index, record.name, source=source)
+                    if membership.pop(identifier):
+                        SeqIO.write(record, handle, 'fasta')
+        if membership:
+            raise ValueError('Filtered test FASTAs do not contain all audited records.')
+        staged.rename(destination)
 
 
 def save_filtered_test(output, task, test_labels, predictions, mask, probabilities=None, classes=None):
