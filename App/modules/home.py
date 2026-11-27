@@ -1,5 +1,6 @@
 from bioautoml.web_limits import SAMPLE_LIMIT_TEXT, sample_limit_error
 from bioautoml.execution import run_path, timed, start_cli
+from utils.example_files import InternalUploadedFile
 from utils.execution import web_execution
 import streamlit as st
 import polars as pl
@@ -18,6 +19,7 @@ import time
 import re
 from pathlib import Path
 from functools import partial
+from utils.retention import job_directory, jobs_root
 from utils import tasks
 from rq import get_current_job
 from utils.tasks import manager
@@ -603,20 +605,6 @@ def validate_fasta(uploaded_file, data_type, task=None):
 
     return True, None
 
-class InternalUploadedFile:
-    def __init__(self, path: str):
-        self.path = path
-        self.name = os.path.basename(path)
-
-        with open(path, "rb") as f:
-            self._data = f.read()
-
-    def getvalue(self):
-        return self._data
-
-    def read(self):
-        return self._data
-
 def runUI():
     """Main Streamlit UI function with thread management."""
     if st.session_state.pop('_clear_home_credentials', False):
@@ -698,35 +686,49 @@ def runUI():
     filter_test_overlap = False
     homology_identity, homology_coverage = DEFAULT_IDENTITY, DEFAULT_COVERAGE
 
-    col1, col2 = st.columns(2)
+    if sample_data:
+        training, testing = "Load model", "Test set"
+        task, data_type = "Classification", "Protein"
+        example_id = manager.get_example_job_id()
+        if not example_id:
+            st.info("The signed Model 22 example is unavailable on this installation. Turn off Use example to submit your own files.")
+            return
+        example_root = job_directory(example_id)
+        example_model = Path(run_path(example_root, "trained_model.sav"))
+        example_tests = [Path(run_path(example_root, "test", name)) for name in ("negative.fasta", "positive.fasta")]
+        if not all(path.is_file() for path in [example_model, *example_tests]):
+            st.info("The Model 22 example is missing its model or labeled test files. Turn off Use example to submit your own files.")
+            return
+    else:
+        col1, col2 = st.columns(2)
 
-    with col1:
-        training = st.selectbox(":brain: Training", ["Training set", "Load model"],
-                                help="Training set evaluated with 10-fold cross-validation.")
+        with col1:
+            training = st.selectbox(":brain: Training", ["Training set", "Load model"],
+                                    help="Training set evaluated with 10-fold cross-validation.")
 
-        if training == "Training set":
-            task = st.selectbox(":hammer_and_wrench: Task", ["Classification", "Regression"],
-                                help="Choose your machine learning predictive task.")
-        else:
-            task = None
+            if training == "Training set":
+                task = st.selectbox(":hammer_and_wrench: Task", ["Classification", "Regression"],
+                                    help="Choose your machine learning predictive task.")
+            else:
+                task = None
 
-    data_type_map = {
-        "Nucleotide": "DNA/RNA",
-        "Amino acid": "Protein",
-        "Structured data": "Structured data",
-    }
+        data_type_map = {
+            "Nucleotide": "DNA/RNA",
+            "Amino acid": "Protein",
+            "Structured data": "Structured data",
+        }
 
-    with col2:
-        testing = st.selectbox(":mag_right: Testing", ["No test set", "Test set", "Prediction set"],
-                                help="Whether to use a labeled testing set to evaluate the model, or alternatively, an unlabeled prediction set.")
-        
-        if training == "Training set":
-            data_type_label = st.selectbox(":dna: Data type", list(data_type_map.keys()),
-                                    help="Any sequence that includes ambiguous nucleotides or amino acids will be preprocessed, with all ambiguous characters removed.")
+        with col2:
+            testing = st.selectbox(":mag_right: Testing", ["No test set", "Test set", "Prediction set"],
+                                    help="Whether to use a labeled testing set to evaluate the model, or alternatively, an unlabeled prediction set.")
 
-            data_type = data_type_map[data_type_label]
-        else:
-            data_type = None
+            if training == "Training set":
+                data_type_label = st.selectbox(":dna: Data type", list(data_type_map.keys()),
+                                        help="Any sequence that includes ambiguous nucleotides or amino acids will be preprocessed, with all ambiguous characters removed.")
+
+                data_type = data_type_map[data_type_label]
+            else:
+                data_type = None
 
     if training == "Training set" and data_type != "Structured data":
         checkcol1, checkcol2, checkcol3 = st.columns(3)
@@ -772,13 +774,11 @@ def runUI():
         password = st.text_input("Password to encrypt submission (Optional)", key='home_password', type='password', help="Encrypts completed results. The password is not persisted; the server processes plaintext during execution. Temporary credentials can be lost on restart, requiring resubmission.")
 
     # ── Configuration summary ──────────────────────────────────────────────
-    if sample_data:
-        training, testing = 'Load model', 'Test set'
-        task, data_type = 'Classification', 'Protein'
-        tuning = homology_aware = filter_test_overlap = False
-
     summary = [('🎯', 'Mode', 'Train a new model' if training == 'Training set' else 'Load an existing model'),
                ('🔬', 'Evaluation', testing)]
+    if sample_data:
+        summary.extend([('🤖', 'Example model', 'Model 22 (blood-brain barrier peptides)'),
+                        ('📋', 'Task', 'Classification'), ('🧬', 'Data type', 'Amino acid')])
     if training == 'Training set':
         summary.extend([('📋', 'Task', task), ('🧬', 'Data type', data_type_label),
                         ('⚙️', 'Tuning', 'On' if tuning else 'Off'),
@@ -805,10 +805,13 @@ def runUI():
         unsafe_allow_html=True,
     )
 
-    st.markdown('<div class="section-label">Upload files</div>', unsafe_allow_html=True)
+    if not sample_data:
+        st.markdown('<div class="section-label">Upload files</div>', unsafe_allow_html=True)
 
     with st.form("sequences_submit", clear_on_submit=True):
-        if training == "Training set":
+        if sample_data:
+            st.caption("Labeled test set: negative.fasta and positive.fasta from the bundled example job.")
+        elif training == "Training set":
             if testing == "No test set":
                 if data_type == "Structured data":
                     train_files = st.file_uploader("Training set CSV file", accept_multiple_files=False, help='CSV file with the column "label" to indicate the row labels.')
@@ -883,15 +886,12 @@ def runUI():
         st.caption('Results are automatically deleted 30 days after completion. Please download them beforehand.')
         submitted = st.form_submit_button("Submit", use_container_width=True, type="primary")
 
-    predict_path = os.path.abspath("jobs")
+    predict_path = str(jobs_root())
 
     if submitted:
         if sample_data:
-            train_files = InternalUploadedFile("examples/home_examples/classification/aminoacid/trained_model.sav")
-            test_files = [
-                InternalUploadedFile("examples/home_examples/classification/aminoacid/test/positive.fasta"),
-                InternalUploadedFile("examples/home_examples/classification/aminoacid/test/negative.fasta"),
-            ]
+            train_files = InternalUploadedFile(example_model)
+            test_files = [InternalUploadedFile(path) for path in example_tests]
         else:
             # For non-structured sequence classification, require >= 2 class files
             if task and data_type != "Structured data":

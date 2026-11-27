@@ -1,8 +1,9 @@
-This compressed folder contains examples to test the models in the repository.
-It contains the following folders:
+# Model Repository examples
 
-- model2: Binary classification of amino acid sequences
-- model55: Multiclass classification of nucleotide sequences
-- model60: Regression of nucleotide sequences
+In **Model Repository**, turn on **Use example** and select a model to submit its FASTA for prediction. To upload a file yourself, turn off **Use example** and select the corresponding model.
 
-Remember that you can check how every model in the repository was constructed by using the provided Job ID for the model.
+| Model | Prediction file | Source |
+|---|---|---|
+| 2 | `model2/positive.fasta` | All 82 positive-class sequences from the anticancer peptide test set |
+| 55 | `model55/mRNA.fasta` | All 188 mRNA sequences from the eight-class RNA test set |
+| 60 | `model60/toeholds.fasta` | All 168 toehold switches from the Green external test set |

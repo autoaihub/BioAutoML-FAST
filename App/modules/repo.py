@@ -1,5 +1,6 @@
 from bioautoml.web_limits import PREDICTION_LIMIT_TEXT, sample_limit_error
 from bioautoml.execution import run_path, timed, start_cli
+from utils.example_files import InternalUploadedFile
 from utils.execution import web_execution
 import streamlit as st
 import polars as pl
@@ -23,6 +24,8 @@ from utils.tasks import manager
 from utils.db import TaskResultManager, TaskStatus
 import re
 import tempfile
+from pathlib import Path
+from utils.retention import jobs_root
 from utils.feature_extraction import test_extraction as extract_selected_test_features
 from bioautoml.model_artifacts import load_model
 from bioautoml.homology import audit_repository_overlap
@@ -327,20 +330,6 @@ def validate_fasta(uploaded_file, data_type, task=None):
 
     return True, None
 
-class InternalUploadedFile:
-    def __init__(self, path: str):
-        self.path = path
-        self.name = os.path.basename(path)
-
-        with open(path, "rb") as f:
-            self._data = f.read()
-
-    def getvalue(self):
-        return self._data
-
-    def read(self):
-        return self._data
-
 def runUI():
 
     datasets_path = os.path.abspath("datasets")
@@ -362,7 +351,7 @@ def runUI():
 
     with st.expander("Predicting new data"):
         st.info(f"""
-            Here you can **apply one of 60 curated, trained models** to perform **classification or regression** on biological sequences, without training a model from scratch.  
+            Here you can **apply one of 64 curated, trained models** to perform **classification or regression** on biological sequences, without training a model from scratch.
             These models cover a wide range of tasks, including peptide activity prediction, RNA annotation, protein function identification, and regulatory sequence analysis.
 
             Simply select a model from the repository and upload a **FASTA file for prediction**. Each model is linked to a **published dataset**, and the corresponding references are shown to ensure transparency and reproducibility.
@@ -600,16 +589,24 @@ def runUI():
         for i in range(len(models))
     }
 
-    model = st.selectbox("Select trained model", models)
+    examples = {
+        "dataset2_yu_protein_0": "model2/positive.fasta",
+        "dataset55_bonidia_dnarna_0": "model55/mRNA.fasta",
+        "dataset60_valeri_dnarna_1": "model60/toeholds.fasta",
+    }
+    choices = models
+    if sample_data:
+        choices = [name for name in models if model_map[name]["dataset"] in examples]
+    model = st.selectbox("Select trained model", choices)
 
     # Use mapping to set dataset_id and show info
     if model in model_map:
         dataset_id = model_map[model]["dataset"]
         cite_key = model_map[model]["cite"]
 
-        dataset_path = os.path.join("datasets", dataset_id, "runs", "run_1")
+        dataset_path = os.path.join(datasets_path, dataset_id, "runs", "run_1")
         train_stats_path = run_path(dataset_path, "train_stats.csv")
-        if not os.path.isfile(train_stats_path):
+        if not os.path.isfile(train_stats_path) or not os.path.isfile(run_path(dataset_path, "trained_model.sav")):
             st.info("This model is not yet available in the local repository.")
             return
         df_train_stats = pd.read_csv(train_stats_path)
@@ -620,6 +617,7 @@ def runUI():
             df_test_stats = pd.DataFrame()
 
         task = int(dataset_id.split('_')[-1])
+        data_type = "Protein" if dataset_id.split("_")[-2] == "protein" else "DNA/RNA"
 
         # Split into individual cite keys
         keys = [k.strip() for k in cite_key.split(",")]
@@ -631,7 +629,7 @@ def runUI():
         )
 
         _task_label = 'Classification' if task == 0 else 'Regression'
-        _dtype_label = 'Nucleotide' if "gc_content" in df_train_stats.columns else 'Amino acid'
+        _dtype_label = 'Nucleotide' if data_type == "DNA/RNA" else 'Amino acid'
         _labels = ", ".join(df_train_stats["class"].tolist())
         _train_comp = ', '.join([f'{row["class"]}: {row["num_seqs"]}' for _, row in df_train_stats.iterrows()])
         _test_comp = ', '.join([f'{row["class"]}: {row["num_seqs"]}' for _, row in df_test_stats.iterrows()]) if not df_test_stats.empty else "No test set"
@@ -654,15 +652,22 @@ def runUI():
         )
     else:
         st.warning("Selected model not found in mapping. Please contact the admin.")
+        return
         
     job_id = ""
 
     queue_info = st.container()
 
     with st.form("repo_submit", clear_on_submit=True):
-        test_files = st.file_uploader("FASTA file for prediction", 
-                                    accept_multiple_files=False, 
-                                    help="Single file for prediction (e.g. predict.fasta)")
+        if sample_data:
+            example_path = Path("examples/repo_examples") / examples[dataset_id]
+            if not example_path.is_file():
+                st.warning("The example FASTA is missing for this model.")
+                return
+            st.caption(f"Example prediction file: {example_path.name}")
+        else:
+            test_files = st.file_uploader("FASTA file for prediction", accept_multiple_files=False,
+                                          help="Single file for prediction (e.g. predict.fasta)")
 
         col1, col2 = st.columns(2)
 
@@ -681,67 +686,39 @@ def runUI():
                                     use_container_width=True, 
                                     type="primary")
 
-    predict_path = os.path.abspath("jobs")
-
     if submitted:
         if sample_data:
-            test_files = InternalUploadedFile("examples/repo_examples/model2/positive.fasta")
-            training = "Load model"
-            testing = "Prediction set"
-            data_type = "Protein"
-            task = "Classification"
-            tuning = True
-            dataset_id = "dataset2_yu_protein_0"
-        else:
-            if not test_files:
-                with queue_info:
-                    st.error("Please upload the required prediction file.")
-                st.stop()
-            else:
-                error = sample_limit_error(test_files, "FASTA", "Prediction set")
-                if error:
-                    with queue_info:
-                        st.error(error)
-                    st.stop()
+            test_files = InternalUploadedFile(example_path)
+        if not test_files:
+            queue_info.error("Please upload the required prediction file.")
+            st.stop()
 
-                training = "Load model"
-                testing = "Prediction set"
-                tuning = True
-
-                dtype_str = dataset_id.split('_')[-2]
-
-                if dtype_str == "protein":
-                    data_type = "Protein"
-                elif dtype_str == "dnarna":
-                    data_type = "DNA/RNA"
-
-                _ok, _err = validate_fasta(test_files, data_type, task=None)
-                if not _ok:
-                    with queue_info:
-                        st.error(_err)
-                    st.stop()
-
-        dataset_path = os.path.join(os.path.abspath("datasets"), dataset_id, "runs/run_1")
+        error = sample_limit_error(test_files, "FASTA", "Prediction set")
+        if error:
+            queue_info.error(error)
+            st.stop()
+        valid, error = validate_fasta(test_files, data_type, task=None)
+        if not valid:
+            queue_info.error(error)
+            st.stop()
 
         fn_kwargs = {
             "dataset_path":  dataset_path,
             "test_files": test_files,
-            "predict_path":  predict_path,
+            "predict_path":  str(jobs_root()),
             "data_type": data_type,
-            "training":  training,
-            "testing":   testing,
+            "training":  "Load model",
+            "testing":   "Prediction set",
             "email":     email,
             "password":  password
         }
             
-        task = int(dataset_id.split('_')[-1])
-
         job_data = {
             "data_type": data_type,
             "task": "Classification" if task == 0 else "Regression",
-            "training_set": training == "Training set",
-            "testing_set": testing,
-            "tuning": tuning
+            "training_set": False,
+            "testing_set": "Prediction set",
+            "tuning": False
         }
         job_id = tasks.enqueue_task(submit_job, fn_kwargs=fn_kwargs, job_info=job_data)
 

@@ -176,6 +176,11 @@ with tempfile.TemporaryDirectory() as temporary:
             page.get_by_role('tab', name='Predictions', exact=True).click()
             assert page.locator('[data-testid="stException"]').count() == 0
             assert page.get_by_text('Could not display these results.', exact=False).count() == 0
+            page.frame_locator('iframe[title="streamlit_option_menu.option_menu"]').get_by_text('Home', exact=True).click()
+            page.get_by_text('Use example', exact=True).click()
+            page.get_by_text('Model 22 (blood-brain barrier peptides)', exact=False).wait_for()
+            page.get_by_role('button', name='Submit', exact=True).click()
+            prediction = page.get_by_role('dialog').locator('code').inner_text(timeout=60000)
         except Exception:
             page.screenshot(path=str(artifacts / 'example-failure.png'), full_page=True)
             raise
@@ -183,27 +188,6 @@ with tempfile.TemporaryDirectory() as temporary:
             browser.close()
     print('Jobs opens the bundled example through its Example button.', flush=True)
 
-    prediction = docker('exec', '--workdir', '/app/App', container, 'python', '-c', '''
-from io import BytesIO
-from pathlib import Path
-from bioautoml.execution import run_path
-from modules.home import submit_job
-from utils.db import TaskResultManager
-from utils.tasks import enqueue_task
-root = Path('/app/App/jobs') / TaskResultManager().get_example_job_id()
-model = BytesIO(Path(run_path(root, 'trained_model.sav')).read_bytes())
-model.name = 'trained_model.sav'
-files = []
-for path in sorted(Path('/app/example-input/test').glob('*.fasta')):
-    item = BytesIO(path.read_bytes())
-    item.name = path.name
-    files.append(item)
-print(enqueue_task(submit_job, dict(train_files=model, test_files=files,
-    predict_path='/app/App/jobs', data_type='Protein', task='Classification',
-    training='Load model', testing='Test set', tuning=False), job_info=dict(
-    data_type='Protein', task='Classification', training_set=False,
-    testing_set='Test set', tuning=False, pruning=None)))
-''').splitlines()[-1]
     wait_job(container, prediction)
     docker('exec', '--workdir', '/app/App', container, 'python', '-c', f'''
 from pathlib import Path

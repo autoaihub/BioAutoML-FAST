@@ -549,8 +549,12 @@ verification material and the signed example.
 
 The published image includes the signed example results. On startup they are
 installed into the persistent jobs directory and registered for the **Example**
-button in Jobs. This managed example is exempt from automatic expiry. CI also
-tests installation on empty storage, prediction, and restart without a private key.
+button in Jobs. **Home → Use example** loads the same signed Model 22 and its
+labeled test FASTAs, including on installations without Zenodo datasets. With the
+model repository installed, **Model Repository → Use example** offers matching
+prediction FASTAs for Models 2, 55, and 60. The bundled job is exempt from
+automatic expiry. CI tests installation on empty storage, prediction, and restart
+without a private key.
 
 Successful default-branch pushes publish the same tested image to GitHub Container
 Registry as `ghcr.io/autoaihub/bioautoml-fast:latest` and `:sha-<full-commit>`.
