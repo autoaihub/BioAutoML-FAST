@@ -48,7 +48,7 @@ dependencies = [
     "optuna>=4.2.1",
     "pandas>=2.2.3",
     "plotly>=6.0.1",
-    "polars>=1.27.0",
+    "polars-lts-cpu==1.27.1",
     "psutil>=7.0.0",
     "redis>=7.1.0",
     "reportlab>=4.3.1",
