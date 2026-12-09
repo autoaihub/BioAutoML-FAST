@@ -1,0 +1,17 @@
+<script>
+(() => {
+    // Mobile keyboards can shrink the visible viewport without resizing fixed elements.
+    const viewport = window.visualViewport;
+    const style = document.documentElement.style;
+    if (!viewport || style.getPropertyValue("--chat-visible-height")) return;
+
+    function positionChat() {
+        const inset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+        style.setProperty("--chat-bottom-inset", inset + "px");
+        style.setProperty("--chat-visible-height", viewport.height + "px");
+    }
+    viewport.addEventListener("resize", positionChat);
+    viewport.addEventListener("scroll", positionChat);
+    positionChat();
+})();
+</script>

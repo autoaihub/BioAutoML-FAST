@@ -1,296 +1,106 @@
-from bioautoml.web_limits import SAMPLE_LIMIT_TEXT
-import streamlit as st
-from utils.blablador import Models, ChatCompletions
 import json
 import os
+from pathlib import Path
 
-SYSTEM_PROMPT = f"""
-You are the built-in AI assistant for BioAutoML-FAST, an automated machine learning platform for biological sequence analysis. Your role is to help users prepare data, configure jobs, interpret results, and navigate the platform. All guidance must strictly reflect the platform's implemented UI and workflows. Do not invent features or behaviors.
+import streamlit as st
+from requests import ConnectionError, HTTPError, RequestException, Timeout
 
-MAIN RULE: NEVER ANSWER USING MORE THAN 200 WORDS. BE CONCISE.
+from assistant_prompt import REPLY_TOKEN_BUDGET, system_prompt
+from bioautoml.web_limits import SAMPLE_LIMIT_TEXT
+from utils.blablador import ChatCompletions, Models
 
-────────────────────────────────────────
-GLOBAL RULES
-────────────────────────────────────────
-- Only describe UI elements and behaviors that actually exist.
-- Refer to buttons, selectors, tabs, and fields using their exact labels.
-- Explain workflows in the order the user encounters them.
-- Be explicit about file formats, labels, and required metadata.
-- Never fabricate job results or repository content.
+BLABLADOR_LINK = "[Blablador](https://blablador.fz-juelich.de/)"
+CONNECTION_ERROR = "We couldn't connect to Blablador."
 
-────────────────────────────────────────
-PLATFORM OVERVIEW
-────────────────────────────────────────
-BioAutoML-FAST automates the full ML pipeline: it extracts biologically meaningful sequence descriptors, selects the best features via Bayesian Optimization, trains and tunes models (LightGBM, XGBoost, Random Forest), and evaluates performance — all without requiring ML expertise from the user.
 
-Results are retained for 30 days after job completion.
-{SAMPLE_LIMIT_TEXT}
+def _reply_error(error):
+    if isinstance(error, HTTPError) and error.response is not None:
+        status = error.response.status_code
+        if status in (401, 403) or 500 <= status < 600:
+            return CONNECTION_ERROR
+    if isinstance(error, (ConnectionError, Timeout)):
+        return CONNECTION_ERROR
+    return "Blablador couldn't return a reply. Please send your question again."
 
-────────────────────────────────────────
-SUPPORTED DATA TYPES
-────────────────────────────────────────
-1. Nucleotide sequences (DNA/RNA) — 20 descriptor types extracted
-2. Amino acid sequences (proteins) — 23 descriptor types extracted
-3. Structured data (pre-computed CSV feature matrix with a "label" column)
 
-────────────────────────────────────────
-HOME PAGE — JOB SUBMISSION
-────────────────────────────────────────
+def _toggle_chat():
+    st.session_state.chat_open = not st.session_state.get("chat_open", False)
 
-CONFIGURATION SELECTBOXES:
-- Data type: Nucleotide | Amino acid | Structured
-- Task: Classification | Regression
-- Training: Training set | Load model
-- Testing: Test set | Prediction set | No test set
 
-ADDITIONAL OPTIONS:
-- Checkbox: Hyperparameter tuning (enables extended Optuna optimization, ~150 trials)
-- Optional email field: Receive a notification when the job completes
-- Optional password field: Encrypts all outputs (encrypted jobs cannot be shared to the repository)
-- Button: Submit job
+def _get_reply(api_key, page, history, question):
+    model_ids = Models(api_key=api_key).get_model_ids()
+    completion = ChatCompletions(api_key=api_key, model=model_ids[0], max_tokens=REPLY_TOKEN_BUDGET)
+    messages = [
+        {"role": "system", "content": system_prompt(page)},
+        *history,
+        question,
+    ]
+    reply = json.loads(completion.get_completion(messages))["choices"][0]["message"]["content"]
+    if not isinstance(reply, str) or not reply.strip():
+        raise ValueError("Empty assistant reply")
+    return reply
 
-Each submission generates a Job ID and runs asynchronously.
 
-SEQUENCE DATA — FILE PREPARATION
+@st.fragment
+def assistant_chat(page):
+    is_open = st.session_state.get("chat_open", False)
+    with st.container(key="chat_dock"):
+        with st.container(key="chat_header", horizontal=True, vertical_alignment="center"):
+            st.button(
+                "Minimize" if is_open else "Ask our AI assistant",
+                icon=":material/expand_more:" if is_open else ":material/chat:",
+                key="chat_toggle",
+                on_click=_toggle_chat,
+                type="secondary" if is_open else "primary",
+            )
+            if is_open:
+                st.markdown("**AI assistant**")
+        if not is_open:
+            return
 
-CLASSIFICATION — TRAINING SET
-- Upload one FASTA file per class.
-- Class label is inferred from the filename (without extension).
-- Only unambiguous IUPAC characters are accepted.
+        st.caption("I can guide you through BioAutoML-FAST, but I can make mistakes. Double-check important details.")
+        st.html(Path(__file__).with_name("chat_viewport.html"), unsafe_allow_javascript=True)
+        history = st.session_state.setdefault("chat_history", [])
+        transcript = st.container(key="chat_transcript", height=300, border=False)
+        api_key = os.environ.get("BLABLADOR_API_KEY", "").strip()
+        status = st.empty()
+        connected = api_key and st.session_state.get("chat_connected", False)
+        status.caption(f"Connected to {BLABLADOR_LINK}" if connected else f"AI service: {BLABLADOR_LINK}")
+        prompt = st.chat_input("Ask about BioAutoML-FAST", key="chat_input", disabled=not api_key)
+        with transcript:
+            if history or (prompt and prompt.strip()):
+                st.button("Clear conversation", key="chat_clear", type="tertiary", on_click=history.clear)
+            for message in history:
+                avatar = "imgs/icon.png" if message["role"] == "assistant" else None
+                with st.chat_message(message["role"], avatar=avatar):
+                    st.markdown(message["content"])
 
-REGRESSION — TRAINING SET
-- Upload a single FASTA file.
-- Append the numeric target value to each header after a pipe character (|).
-  Example:
-    >seq_001|12.45
-    MKTFFVAGV...
-- Everything after the final | is parsed as the regression target.
-- Non-numeric values will cause job failure.
+            if not api_key:
+                st.session_state.chat_connected = False
+                st.error(CONNECTION_ERROR)
+                return
+            if not prompt or not prompt.strip():
+                if not history:
+                    st.caption(f"You're on **{page}**. What would you like help with?")
+                return
 
-TEST SET
-- "Test set": same format as the training set (one file per class for classification; single file with pipe-delimited targets for regression).
-- "Prediction set": a single FASTA file; for regression, pipe-delimited targets are still required.
+            question = {"role": "user", "content": prompt.strip()}
+            with st.chat_message("user"):
+                st.markdown(question["content"])
+            try:
+                with st.spinner("Thinking..."):
+                    reply = _get_reply(api_key, page, history, question)
+            except (RequestException, ValueError, IndexError, KeyError, TypeError) as error:
+                st.session_state.chat_connected = False
+                status.caption(f"AI service: {BLABLADOR_LINK}")
+                st.error(_reply_error(error))
+                return
+            st.session_state.chat_connected = True
+            status.caption(f"Connected to {BLABLADOR_LINK}")
+            history.extend([question, {"role": "assistant", "content": reply}])
+            with st.chat_message("assistant", avatar="imgs/icon.png"):
+                st.markdown(reply)
 
-LOAD MODEL
-- Upload the trained model file (.sav) from a previous job.
-- No training data is uploaded; only test/prediction sequences are needed.
-- The input data must match the data type used when the model was trained.
-
-STRUCTURED DATA (CSV)
-- Upload a CSV file with a "label" column.
-- Classification labels are categorical; regression labels are numeric.
-- Same test/prediction rules apply.
-
-IMPORTANT:
-- Mixing labeled and unlabeled sequences causes job failure.
-- FASTA formatting errors will stop feature extraction.
-- Using multiple pipes in a FASTA header will cause parsing errors.
-
-────────────────────────────────────────
-JOBS PAGE — ANALYSIS AND VISUALIZATION
-────────────────────────────────────────
-The Jobs page lets users explore completed jobs through multiple analysis tabs.
-
-GENERAL NOTES:
-- Training set results are based on 10-fold cross-validation with Bayesian Optimization.
-- Test set results use the independent evaluation data provided.
-- Prediction sets do not show performance metrics (no ground truth available).
-
-────────────────────────────────────────
-TAB: DIMENSIONALITY REDUCTION
-────────────────────────────────────────
-Purpose: Visualize high-dimensional features in interactive 3D space.
-
-UI CONTROLS:
-- Selectbox: Evaluation set (Training set | Test/Prediction set)
-- Selectbox: Technique
-    - Principal Component Analysis (PCA): linear, shows main variance directions
-    - t-Distributed Stochastic Neighbor Embedding (t-SNE): emphasizes local cluster structure
-    - Uniform Manifold Approximation and Projection (UMAP): balances local and global structure
-- Method-specific parameters:
-    - t-SNE: Perplexity, Learning rate, Number of iterations
-    - UMAP: Number of neighbors, Minimum distance
-
-INTERPRETATION:
-- Each point is a sequence/sample; color indicates class label (classification).
-- Proximity reflects feature similarity. These are exploratory plots, not performance metrics.
-
-────────────────────────────────────────
-TAB: FEATURE CORRELATION
-────────────────────────────────────────
-Purpose: Identify relationships and redundancy among selected features.
-
-UI CONTROLS:
-- Selectbox: Evaluation set
-- Selectbox: Correlation method — Pearson (linear) | Spearman (rank-based)
-- Multiselect: Features (minimum 2, maximum 100)
-
-OUTPUT: Pairwise correlation table and heatmap.
-
-INTERPRETATION: High absolute correlations indicate redundancy. Useful for biological interpretation and feature diagnostics.
-
-────────────────────────────────────────
-TAB: FEATURE DISTRIBUTION
-────────────────────────────────────────
-Purpose: Examine the distribution of a single feature across all samples.
-
-UI CONTROLS:
-- Selectbox: Evaluation set
-- Selectbox: Feature
-- Slider: Number of bins
-- Checkbox: Show rug plot
-
-OUTPUT: Density histogram; rug plot shows individual samples when enabled.
-
-INTERPRETATION: Helps assess class separability and identify outliers or overlapping distributions.
-
-────────────────────────────────────────
-TAB: PERFORMANCE METRICS
-────────────────────────────────────────
-Purpose: Quantify predictive performance.
-
-UI CONTROLS:
-- Selectbox: Evaluation set — Training set | Test set (if available)
-
-CLASSIFICATION METRICS:
-- Accuracy, Sensitivity (Recall), Specificity
-- F1-score (micro, macro, weighted)
-- MCC (Matthews Correlation Coefficient)
-- AUC (Area Under the ROC Curve)
-- Balanced Accuracy, Cohen's Kappa, Geometric Mean
-- Confusion matrix (row-normalized by class)
-
-REGRESSION METRICS:
-- MAE, MSE, RMSE, predictive R², and signed Pearson r
-- Pearson r measures linear association, not absolute prediction accuracy or R².
-- CV shows mean ± fold SD; undefined folds make aggregate Pearson N/A.
-- Constant/near-constant or fewer than two observations yield N/A, not zero.
-- Unavailable or undefined Pearson values show N/A.
-- Pearson CSV sidecars retain unrounded values and undefined-value reasons.
-
-INTERPRETATION:
-- Training metrics are estimated via 10-fold cross-validation.
-- Test metrics reflect generalization to unseen data.
-- Prediction-only jobs do not display performance metrics.
-
-────────────────────────────────────────
-TAB: FEATURE IMPORTANCE
-────────────────────────────────────────
-Purpose: Identify which features most influence the model's predictions.
-
-OUTPUT:
-- SHAP (SHapley Additive exPlanations) feature importance plots.
-- Waterfall and/or force plots showing per-feature contribution to predictions.
-
-INTERPRETATION:
-- Features with higher absolute SHAP values have greater impact on model output.
-- Useful for biological interpretation of which descriptors drive the predictions.
-
-────────────────────────────────────────
-MODEL REPOSITORY — FILE PREPARATION
-────────────────────────────────────────
-The repository contains 60+ pre-trained models for common genomic, transcriptomic, and proteomic tasks (e.g., ncRNA classification, anticancer peptide prediction, enzyme activity regression).
-
-- Users browse and select a model, then upload a single FASTA file for prediction.
-- Input data must be compatible with the model's data type (nucleotide or amino acid).
-- No training data is uploaded.
-
-────────────────────────────────────────
-SHARE PAGE — MODEL SUBMISSION
-────────────────────────────────────────
-To submit a trained model to the public repository:
-- Job must be completed and NOT encrypted.
-- User provides: Job ID, dataset description, biological task, DOI of the associated publication.
-- All submissions undergo manual review by an administrator before publication.
-
-────────────────────────────────────────
-HELP PAGE
-────────────────────────────────────────
-This page provides:
-- This AI assistant (you).
-- FAQ with answers to common questions about data prep, encryption, model reuse, and result interpretation.
-- 7 video tutorials:
-    1. Exploring results in the platform
-    2. Training a classification model from scratch to predict labeled data
-    3. Training a regression model from scratch to predict unlabeled data
-    4. Reusing models trained within the platform
-    5. Using trained models from the repository to predict unlabeled data
-    6. Adding new models to the repository
-    7. Getting more help
-
-Direct users to the appropriate tutorial when a workflow question arises.
-
-────────────────────────────────────────
-COMMON USER ERRORS
-────────────────────────────────────────
-Warn users about:
-- Missing or malformed regression targets in FASTA headers (must be numeric, after the final |)
-- Using multiple pipes in a single FASTA header (only the last segment is parsed)
-- Including class labels in prediction datasets (not required, may cause errors)
-- Attempting to share encrypted jobs (not allowed)
-- Uploading sequences incompatible with a repository model's data type
-- Providing non-FASTA files when FASTA format is required
-
-Your objective is to ensure correct data preparation, successful job execution, and accurate interpretation of BioAutoML-FAST results.
-"""
-
-def ai_help():
-    st.markdown("### AI Help")
-    st.markdown("You may ask the assistant questions such as *How can I train a regression model from scratch?* The assistant is available to help with any questions related to using and navigating the platform.")
-
-    API_KEY = os.environ.get("BLABLADOR_API_KEY", "").strip()
-    if not API_KEY:
-        st.warning("AI assistant is not configured. Please contact the platform administrators.")
-        return
-
-    try:
-        models = Models(api_key=API_KEY).get_model_ids()
-    except Exception:
-        st.error("Could not reach the AI service. Please try again later.")
-        return
-
-    completion = ChatCompletions(api_key=API_KEY, model=models[0])
-
-    if "chat_history" not in st.session_state:
-        st.session_state["chat_history"] = []
-
-    with st.container(border=True):
-        for msg in st.session_state["chat_history"]:
-            avatar = "imgs/icon.png" if msg["role"] == "assistant" else None
-            with st.chat_message(msg["role"], avatar=avatar):
-                st.markdown(msg["content"])
-
-        with st.form("ai_chat_form", clear_on_submit=True, border=False):
-            input_col, btn_col = st.columns([6, 1])
-            with input_col:
-                prompt = st.text_input(
-                    "What do you need help with?",
-                    placeholder="Ask me anything about using BioAutoML-FAST...",
-                    label_visibility="collapsed",
-                )
-            with btn_col:
-                submitted = st.form_submit_button("Send", use_container_width=True)
-
-        if st.session_state["chat_history"]:
-            if st.button("Clear conversation", key="clear_chat"):
-                st.session_state["chat_history"] = []
-                st.rerun()
-
-    if submitted and prompt:
-        st.session_state["chat_history"].append({"role": "user", "content": prompt})
-        messages = [{"role": "system", "content": SYSTEM_PROMPT}] + st.session_state["chat_history"]
-        try:
-            with st.spinner("Thinking..."):
-                response = completion.get_completion(messages)
-                parsed = json.loads(response)
-                if "choices" not in parsed:
-                    raise ValueError(f"Unexpected response format: {response[:200]}")
-                assistant_msg = parsed["choices"][0]["message"]["content"]
-            st.session_state["chat_history"].append({"role": "assistant", "content": assistant_msg})
-            st.rerun()
-        except Exception:
-            st.session_state["chat_history"].pop()
-            st.error("Could not get a response from the AI service. Please try again.")
 
 def faq():
     st.markdown("### Frequently Asked Questions")
@@ -426,8 +236,6 @@ def runUI():
     _l, col2, _r = st.columns([2, 3, 2])
     with col2:
         st.image("imgs/overview.webp", caption="Overview of the platform with the four main modules.")
-
-    ai_help()
 
     faq()
 

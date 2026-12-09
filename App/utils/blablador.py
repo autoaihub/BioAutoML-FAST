@@ -16,7 +16,7 @@ class Models():
         return(response["data"])
 
     def get_model_ids(self):
-        response = requests.get(url = self.url, headers = self.headers)
+        response = requests.get(self.url, headers=self.headers, timeout=10)
         response.raise_for_status()
         data = json.loads(response.text)
         if "data" not in data:
@@ -61,7 +61,7 @@ class ChatCompletions():
         }
         payload = json.dumps(payload)
 
-        response = requests.post(url = self.url, headers = self.headers, data=payload)
+        response = requests.post(self.url, headers=self.headers, data=payload, timeout=(10, 60))
         response.raise_for_status()
         return(response.text)
 

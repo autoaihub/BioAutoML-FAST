@@ -308,3 +308,64 @@ html {
         margin-bottom: 0.75rem;
     }
 }
+
+/* Floating assistant */
+.st-key-chat_dock {
+    position: fixed;
+    right: max(1rem, env(safe-area-inset-right));
+    bottom: calc(var(--chat-bottom-inset, 0px) + max(1rem, env(safe-area-inset-bottom)));
+    z-index: 100;
+    width: fit-content;
+}
+
+.st-key-chat_dock:has(.st-key-chat_transcript) {
+    width: min(360px, calc(100vw - 2rem));
+    height: min(440px, calc(var(--chat-visible-height, 100dvh) - 2rem));
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 1rem;
+    background: var(--st-background-color, white);
+    box-shadow: 0 6px 28px rgba(15, 23, 42, 0.18);
+}
+
+/* The viewport script has no visible content. */
+.st-key-chat_dock [data-testid="stElementContainer"]:has([data-testid="stHtml"]) {
+    display: none;
+}
+
+.st-key-chat_header {
+    justify-content: space-between;
+}
+
+.st-key-chat_header [data-testid="stElementContainer"]:has(.stMarkdown) {
+    order: -1;
+}
+
+.st-key-chat_toggle button {
+    border-radius: 2rem;
+}
+
+.st-key-chat_dock > [data-testid="stLayoutWrapper"]:has(> .st-key-chat_transcript) {
+    flex: 1 1 0;
+    min-height: 0;
+}
+
+.st-key-chat_transcript {
+    max-height: 100%;
+    overscroll-behavior: contain;
+}
+
+@media (max-width: 600px), (pointer: coarse) and (max-height: 600px) {
+    .st-key-chat_dock {
+        bottom: calc(var(--chat-bottom-inset, 0px) + max(0.75rem, env(safe-area-inset-bottom)));
+    }
+
+    .st-key-chat_dock:has(.st-key-chat_transcript) {
+        inset-inline: 0;
+        bottom: var(--chat-bottom-inset, 0px);
+        width: 100%;
+        padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+        border-radius: 1rem 1rem 0 0;
+    }
+}

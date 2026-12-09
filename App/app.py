@@ -1,6 +1,7 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from assistant_prompt import PAGES
 import streamlit as st
 from streamlit_option_menu import option_menu
 import utils, modules
@@ -14,7 +15,7 @@ def clear_cache():
         modules.jobs._cleanup_previous_temp()
     keys = list(st.session_state.keys())
     for key in keys:
-        if key not in ("cookie", "chat_history"):
+        if key != "cookie" and not key.startswith("chat_"):
             st.session_state.pop(key)
 
 @st.dialog("ℹ️ Use notice", width="large")
@@ -47,12 +48,14 @@ def runUI():
     default_index = 1 if job_id else 0
     page = option_menu(
         None,
-        ["Home", "Jobs", "Model Repository", "Share", "AI Help & Tutorials", "About"],
+        list(PAGES),
         icons=["house", "gear-wide", "diagram-2", "link", "book", "info-circle"],
         menu_icon="cast",
         default_index=default_index,
         orientation="horizontal",
     )
+
+    modules.help.assistant_chat(page)
 
     if page == "Home":
         modules.home.runUI()
@@ -65,7 +68,7 @@ def runUI():
     elif page == "Share":
         modules.share.runUI()
         clear_cache()
-    elif page == "AI Help & Tutorials":
+    elif page == "FAQ & Tutorials":
         modules.help.runUI()
         clear_cache()
     elif page == "About":
