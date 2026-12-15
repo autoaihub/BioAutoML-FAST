@@ -7,6 +7,10 @@ import time
 from joblib import cpu_count
 
 
+# Use the same deterministic graph scores in training and saved-model inference.
+COMPLEX_NETWORKS_SCRIPT = 'other-methods/mathfeature-modified/methods/ComplexNetworksClass-v2.py'
+
+
 def get_available_cpus(n_cpu=-1):
     """Respect affinity and container CPU quotas, including with --n_cpu=-1."""
     available_cpus = cpu_count()

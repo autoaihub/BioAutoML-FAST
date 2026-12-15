@@ -29,7 +29,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.impute import SimpleImputer
 import numpy as np
 from Bio import SeqIO
-from bioautoml.feature_execution import get_available_cpus, run_feature_commands
+from bioautoml.feature_execution import COMPLEX_NETWORKS_SCRIPT, get_available_cpus, run_feature_commands
 
 
 NUCLEOTIDE_DESCRIPTORS = [
@@ -752,7 +752,7 @@ def feature_extraction_aminoacid(ftrain, ftrain_labels, ftest, ftest_labels, fou
 				'-i', preprocessed_fasta, '-o', os.path.join(path, 'Tsallis_40.csv'),
 				'-l', label_file, '-k', '5', '-q', '4.0'],
 				
-				[sys.executable, 'other-methods/mathfeature-modified/methods/ComplexNetworksClass-v2.py',
+				[sys.executable, COMPLEX_NETWORKS_SCRIPT,
 				'-i', preprocessed_fasta, '-o', os.path.join(path, 'ComplexNetworks.csv'),
 				'-l', label_file, '-k', '3'],
 				
@@ -1113,7 +1113,7 @@ def feature_extraction_aminoacid_test(fasta_test, fasta_label_test, selected_des
 				'-o', os.path.join(selected_path, 'Tsallis_30.csv'), '-l', label_file, '-k', '5', '-q', '3.0'],
 			'Tsallis_40': [sys.executable, 'other-methods/TsallisEntropy.py', '-i', preprocessed_fasta,
 				'-o', os.path.join(selected_path, 'Tsallis_40.csv'), '-l', label_file, '-k', '5', '-q', '4.0'],
-			'ComplexNetworks': [sys.executable, 'other-methods/mathfeature-modified/methods/ComplexNetworksClass-v2.py', '-i', preprocessed_fasta,
+			'ComplexNetworks': [sys.executable, COMPLEX_NETWORKS_SCRIPT, '-i', preprocessed_fasta,
 				'-o', os.path.join(selected_path, 'ComplexNetworks.csv'), '-l', label_file, '-k', '3'],
 			'kGap': [sys.executable, 'MathFeature/methods/Kgap.py', '-i', preprocessed_fasta,
 				'-o', os.path.join(selected_path, 'kGap.csv'), '-l', label_file, '-k', '1', '-bef', '1', '-aft', '1', '-seq', '3'],

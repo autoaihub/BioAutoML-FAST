@@ -58,6 +58,7 @@ unset EXAMPLE_MODEL_SIGNING_KEY MODEL_SIGNING_KEY
 ./run-docker.sh --build \
     --label "org.opencontainers.image.source=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-autoaihub/BioAutoML-FAST}" \
     --label "org.opencontainers.image.revision=${GITHUB_SHA:-local}" </dev/null
+docker run --rm --network none --entrypoint python "$IMAGE_NAME" /app/.github/check_feature_parity.py
 docker run --rm --network none --entrypoint python "$IMAGE_NAME" /app/.github/check_dataset_installer.py
 docker run --rm --network none --entrypoint python "$IMAGE_NAME" /app/.github/check_web_limits.py
 docker run --rm --network none --entrypoint python "$IMAGE_NAME" /app/.github/check_result_exports.py

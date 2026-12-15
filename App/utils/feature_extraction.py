@@ -13,7 +13,7 @@ PROJECT_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..
 # The web process starts in App; the CLI starts in the project directory.
 if PROJECT_PATH not in sys.path:
     sys.path.insert(0, PROJECT_PATH)
-from bioautoml.feature_execution import run_feature_commands as run_descriptor_commands
+from bioautoml.feature_execution import COMPLEX_NETWORKS_SCRIPT, run_feature_commands as run_descriptor_commands
 SELF_PREFIXED_DATASETS = {"iFeature-features", "repDNA"}
 
 
@@ -25,8 +25,10 @@ def read_feature_dataset(dataset):
     """Read one extractor output and apply schema-v2 feature names."""
 
     descriptor = feature_dataset_name(dataset)
-    dataframe = pd.read_csv(dataset)
-    dataframe = dataframe[dataframe["nameseq"].astype(str) != "nameseq"]
+    # Match the CLI's string-only read. Parse numbers once in generation.py,
+    # after the selected columns have been written to best_test.csv.
+    dataframe = pd.read_csv(dataset, dtype=str, keep_default_na=False)
+    dataframe = dataframe[dataframe["nameseq"] != "nameseq"]
     if dataframe["nameseq"].duplicated().any():
         raise ValueError(f"Duplicate sequence identifiers in {dataset}.")
     if descriptor not in SELF_PREFIXED_DATASETS:
@@ -188,7 +190,7 @@ def extract_aminoacid_features(preprocessed_fastas, selected, selected_path, n_c
                 "-k", "5", "-q", "4.0",
             ],
             "ComplexNetworks": [
-                "python", "MathFeature/methods/ComplexNetworksClass-v2.py", "-i",
+                sys.executable, COMPLEX_NETWORKS_SCRIPT, "-i",
                 preprocessed_fasta, "-o", os.path.join(selected_path, "ComplexNetworks.csv"),
                 "-l", label, "-k", "3",
             ],
