@@ -18,7 +18,7 @@ def clear_cache():
         if key != "cookie" and not key.startswith("chat_"):
             st.session_state.pop(key)
 
-@st.dialog("ℹ️ Use notice", width="large")
+@st.dialog("ℹ️ Use notice", width="large", on_dismiss="rerun")
 def cookie_dialog():
     st.markdown(
         """

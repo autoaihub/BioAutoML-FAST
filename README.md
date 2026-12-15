@@ -2,22 +2,18 @@
 ![Contributions welcome](https://img.shields.io/badge/contributions-welcome-orange.svg)
 
 <h1 align="center">
-  <img src="App/imgs/logo.png" alt="BioAutoML-FAST" width="400">
+  <img src="App/imgs/logo-animated.svg" alt="BioAutoML-FAST" width="400">
 </h1>
 
 <h4 align="center">BioAutoML-FAST: an automated machine-learning platform for reusable and benchmarked biological sequence models</h4>
 
-<p align="center"><em>Empowering Breakthroughs in Life Sciences with End-to-End Machine Learning</em></p>
-
 <p align="center">
-  <a href="https://bioautoml.icmc.usp.br/">Open the web platform</a> |
+  <a href="https://bioautoml.icmc.usp.br/">Web interface</a> |
   <a href="#train-a-model-from-the-command-line">CLI quick start</a> |
   <a href="#optional-local-docker-deployment">Local web app</a> |
+  <a href="#benchmarking-and-reproducibility">Benchmarks</a> |
   <a href="#citation">Citation</a>
 </p>
-
-Use the hosted platform to train a model, predict on new samples, or explore a completed job.
-Browser access requires no installation or login.
 
 ## Awards
 
@@ -43,24 +39,39 @@ Browser access requires no installation or login.
 
 ## Overview
 
-BioAutoML-FAST automates classification and regression from nucleotide sequences, amino acid sequences,
-and tabular data. For sequence inputs, it extracts descriptors, selects features, and trains a predictor.
-You can also reuse one of 64 models from 57 classification and seven regression benchmarks.
+BioAutoML-FAST is an automated machine learning framework for classification and regression using
+nucleotide or amino acid sequences. It extracts numerical descriptors, selects a subset for each
+dataset and trains predictive models. The framework also supports precomputed feature matrices
+and optional hyperparameter optimisation.
+
+Homology-aware cross-validation groups similar sequences in the same fold. When enabled, it also
+checks for similarity between training and test sequences.
+
+The web interface supports analysis of feature distributions, correlations and feature importance,
+as well as principal component analysis (PCA). An AI assistant provides guidance on these analyses.
+The model repository contains 64 pretrained models from 57 classification and seven regression datasets.
 
 <p align="center">
-  <img src="App/imgs/overview.webp" alt="BioAutoML-FAST workflows for training, prediction, model reuse, and sharing" width="600">
+  <img src="docs/media/overview.gif" alt="The web interface shows FASTA input on Home, PCA and feature importance in Jobs, model selection in Model Repository and an exchange with the AI assistant." width="820">
+</p>
+<p align="center">
+  <a href="docs/media/overview.mp4">Web demo in Full HD (MP4)</a> · 16 seconds
 </p>
 
-## Try the web app
+<a id="try-the-web-app"></a>
 
-Explore a completed job on the [BioAutoML-FAST web platform](https://bioautoml.icmc.usp.br/).
+## Web interface
+
+The [hosted web interface](https://bioautoml.icmc.usp.br/) requires no installation or login.
+
+### Inspect a completed analysis
 
 1. Open **Jobs** and click **Example** to fill in the bundled Job ID. Click **Submit**.
-2. Open **Performance Metrics** to compare training and labeled test results, or **Predictions** to see the output for each sample.
+2. Open **Performance Metrics** to compare training and labelled test results, or **Predictions** to see the output for each sample.
 3. Click **Download results (.zip)** for reports and predictions. To save the reusable model, open **Model Information**, click **Prepare model download**, then **Download model**.
 
 To submit an example yourself, go to **Home**, turn on **Use example**, and click **Submit**.
-This runs the bundled Model 22 on its labeled test FASTAs. Copy the Job ID from the dialog and use it in **Jobs**.
+This runs the bundled Model 22 on its labelled test FASTAs. Copy the Job ID from the dialog and use it in **Jobs**.
 
 ### Train on your own data
 
@@ -70,8 +81,8 @@ upload one FASTA and put the numeric target after the final pipe in each identif
 `>sample_1|2.4`. For structured data, upload a numeric feature CSV with a `label` column.
 
 Choose **Test set** to evaluate the trained model on samples with known outcomes.
-Choose **Prediction set** to predict on unlabeled samples. The training score uses cross-validation
-after model selection. A separate labeled test set measures performance on held-out data.
+Choose **Prediction set** to predict on unlabelled samples. The training score uses cross-validation
+after model selection. A separate labelled test set measures performance on held-out data.
 
 If closely related sequences may be split across training folds, enable **Homology-aware cross-validation**
 to keep detected relatives in the same fold. The [validation guide](docs/cli.md#optional-homology-aware-cross-validation-and-overlap-audit)
@@ -79,10 +90,19 @@ explains how to check for overlap between training and test sequences.
 
 ## Train a model from the command line
 
-This example uses Dataset 2, the positive and negative peptide FASTAs included in the repository.
-Figure 1 from the manuscript shows descriptor selection and learner tuning for this dataset with search seed 6301.
+This example trains a binary classifier for anticancer peptide prediction using Dataset 2.
+The supplied FASTA files contain 500 training sequences and 164 test sequences, with equal numbers
+of positive and negative examples in each set. The workflow selects sequence descriptors, tunes the
+classifier and evaluates it on the supplied test set.
 
-![Manuscript Figure 1. Stage 1 selects 11 peptide descriptors. Stage 2 tunes the learner using those descriptors. The final model scores 0.7065 MCC in ten-fold post-selection cross-validation and 0.7075 on the test set.](manuscript/figures/fig1.png)
+<p align="center">
+  <img src="docs/media/cli.gif" alt="The Dataset 2 command runs feature selection and classifier tuning, then saves 164 test predictions, evaluation metrics and a reusable model." width="820">
+</p>
+<p align="center">
+  <a href="docs/media/cli.mp4">CLI demo in Full HD (MP4)</a> · 12 seconds
+</p>
+
+The demo uses `--estimations 10 --tuning 3` to shorten the search. The command below uses the default search settings.
 
 On Linux x86-64, install [Pixi](https://pixi.prefix.dev/latest/installation/) (version 0.81–0.83), then run the following commands.
 
@@ -121,9 +141,24 @@ example, alternative installation instructions, and the full output layout.
 
 ## Reuse a trained model
 
-- **From the web repository**, open **Model Repository**, select a model that matches your sequence type, and upload an unlabeled FASTA. After submission, use the Job ID to retrieve your predictions.
+- **From the web repository**, open **Model Repository**, select a model that matches your sequence type, and upload an unlabelled FASTA. After submission, use the Job ID to retrieve your predictions.
 - **From a previous web job**, choose **Home → Load model**, upload the signed `trained_model.sav`, and select **Prediction set** for new samples.
 - **From the CLI example above**, reuse the saved model with the extracted test feature CSVs. The [saved-model walkthrough](docs/cli.md#predict-with-a-saved-model) uses the Dataset 2 outputs. For offline use, the pretrained models are also available on [Zenodo](https://doi.org/10.5281/zenodo.20349210).
+
+## Benchmarking and reproducibility
+
+Each of the 64 datasets was analysed with five search seeds (6301–6305). The seed for fold
+assignment and model fitting remained fixed at 63 to isolate variation in the optimisation process.
+
+The reported cross-validation scores reflect performance after model selection. Separate test
+scores were calculated for the 49 datasets with supplied test sets. In 41 of those test sets,
+at least one sequence [matched a training sequence](manuscript/tables/sequence_redundancy/sequence_overlap.csv)
+at ≥90% identity over ≥80% of each sequence. This overlap limits what the test scores establish
+about generalisation to more distant sequences.
+
+The [benchmark guide](docs/benchmarks.md) describes the evaluation metrics, comparisons and steps
+to reproduce the analyses. The [five benchmark runs](https://zenodo.org/records/24122683) and
+[pretrained models](https://doi.org/10.5281/zenodo.20349210) are available on Zenodo.
 
 ## Optional local Docker deployment
 

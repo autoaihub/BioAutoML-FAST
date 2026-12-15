@@ -8,12 +8,10 @@ import pandas as pd
 from io import StringIO
 from Bio import SeqIO
 import subprocess
-import streamlit.components.v1 as components
 import os
 import csv
 import string
 import utils
-import base64
 import joblib
 import time
 import re
@@ -605,22 +603,34 @@ def validate_fasta(uploaded_file, data_type, task=None):
 
     return True, None
 
+
+_APP = Path(__file__).resolve().parents[1]
+home_logo = st.components.v2.component(
+    "home_logo",
+    html=(
+        '<div class="brand">'
+        + (_APP / "imgs/logo-animated.svg").read_text(encoding="utf-8").split("?>")[-1]
+        + '<div class="controls"><button class="toggle" type="button"></button>'
+        '<button class="replay" type="button" title="Replay logo animation" '
+        'aria-label="Replay logo animation">↻</button></div></div>'
+    ),
+    css=(_APP / "css/home_logo.css").read_text(encoding="utf-8"),
+    js=(_APP / "modules/home_logo.js").read_text(encoding="utf-8"),
+)
+
+
 def runUI():
     """Main Streamlit UI function with thread management."""
     if st.session_state.pop('_clear_home_credentials', False):
         st.session_state['home_email'] = ''
         st.session_state['home_password'] = ''
 
-    with open("imgs/logo.png", "rb") as file_:
-        contents = file_.read()
-        data_url = base64.b64encode(contents).decode("utf-8")
-
-    st.markdown(f"""
-        <div style='text-align: center;'>
-            <img src="data:image/png;base64,{data_url}" alt="logo" width="400">
-            <p class="hero-subtitle">Empowering Breakthroughs in Life Sciences with End-to-End Machine Learning</p>
-        </div>
-    """, unsafe_allow_html=True)
+    with st.container(gap=None):
+        home_logo(key="home_logo", data={"waiting": "cookie" not in st.session_state})
+        st.markdown(
+            '<p class="hero-subtitle">Empowering Breakthroughs in Life Sciences with End-to-End Machine Learning</p>',
+            unsafe_allow_html=True,
+        )
 
     st.markdown("<br>", unsafe_allow_html=True)
 

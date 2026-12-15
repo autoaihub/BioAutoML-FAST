@@ -235,6 +235,7 @@ html {
 
 /* ── Hero subtitle ───────────────────────────────────────────────────────── */
 .hero-subtitle {
+    text-align: center;
     color: #64748b;
     font-size: 1.05em;
     font-weight: 400;

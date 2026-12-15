@@ -1,0 +1,60 @@
+.brand {
+    position: relative;
+    width: min(100%, 400px);
+    margin: 0 auto;
+}
+
+.brand svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.controls {
+    position: absolute;
+    right: 2%;
+    bottom: 21%;
+    display: flex;
+    gap: 4px;
+}
+
+button {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid #e2e8f0;
+    border-radius: 50%;
+    background: white;
+    color: #52647b;
+    font: 20px/1 sans-serif;
+    cursor: pointer;
+}
+
+button:hover, button:focus-visible {
+    color: #106eea;
+    border-color: currentColor;
+}
+
+.toggle::before {
+    content: "";
+    width: 4px;
+    height: 12px;
+    border-inline: 3px solid;
+}
+
+.toggle.paused::before {
+    width: 0;
+    height: 0;
+    border: 7px solid transparent;
+    border-right: 0;
+    border-left: 10px solid currentColor;
+    margin-left: 3px;
+}
+
+@media (hover: hover) {
+    .brand:not(:hover):not(:focus-within) .controls {
+        opacity: 0;
+    }
+}
