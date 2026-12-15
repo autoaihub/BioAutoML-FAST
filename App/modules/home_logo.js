@@ -21,7 +21,7 @@ export default function ({ parentElement, data }) {
 
     function still() {
         play(false);
-        svg.setCurrentTime(4);
+        svg.setCurrentTime(svg.querySelector("#reveal > set").getSimpleDuration());
     }
 
     // Show the completed logo behind the notice. Start once the visitor can see it.

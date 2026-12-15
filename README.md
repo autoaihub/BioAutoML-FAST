@@ -2,10 +2,12 @@
 ![Contributions welcome](https://img.shields.io/badge/contributions-welcome-orange.svg)
 
 <h1 align="center">
-  <img src="App/imgs/logo-animated.svg" alt="BioAutoML-FAST" width="400">
+  <img src="App/imgs/logo-animated.svg" alt="BioAutoML-FAST logo showing a DNA double helix unfolding into a six-node neural network" width="400">
 </h1>
 
 <h4 align="center">BioAutoML-FAST: an automated machine-learning platform for reusable and benchmarked biological sequence models</h4>
+
+<p align="center"><em>Empowering Breakthroughs in Life Sciences with End-to-End Machine Learning</em></p>
 
 <p align="center">
   <a href="https://bioautoml.icmc.usp.br/">Web interface</a> |
